@@ -27,6 +27,13 @@ is the short version for humans.
 - Rust edition 2021, stable toolchain. `cargo fmt` + `cargo clippy -- -D warnings` clean.
 - TypeScript strict. No `any` without a comment justifying it.
 - TS types for Tauri commands are **generated** (tauri-specta), never hand-written.
+- specta-typescript forbids exporting `i64`/`u64`/`isize`/`usize`/`i128`/`u128` to TS (a
+  BigInt precision-loss guard) — any `#[tauri::command]` or specta-derived struct field of
+  those types fails the bindings export at startup. Size wire-facing numeric fields as `i32`
+  for bounded counts (order counts, volumes, durations) and `f64` for timestamps (JS numbers
+  are exact integers well past any realistic unix-timestamp magnitude, and it sidesteps the
+  Y2038 ceiling an `i32` would hit). `i64` stays fine internally in the `db` layer — only the
+  types crossing IPC need to narrow.
 - One service module per domain in `src-tauri/src/services/`. Every `#[tauri::command]` is a
   thin wrapper over a service function — no logic in `commands.rs`.
 - Every service return type carries `data_age_seconds`.

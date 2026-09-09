@@ -563,6 +563,11 @@ reasoning. Total networth is deferred to M6 and is optional.
 - **Item ID mismatches.** Bazaar product IDs, auction item tags, and NEU-REPO IDs mostly
   agree but not always (enchanted books, pets, runes are the usual offenders). Build a
   normalization layer in `services/items.rs` early rather than patching call sites later.
+- **`items.category` is unpopulated (M1).** NEU-REPO's `items/*.json` files have no reliable
+  per-item category field to parse — `tier` can be inferred from the lore's rarity line, but
+  there's no equivalent source for category. It's `NULL` for every row until a real source
+  (NEU's separate constants/category data, or a different heuristic) is wired up. Don't
+  assume it's populated when building M2+ features that might want to filter/group by it.
 - **Pets and enchanted books** need special handling in both craft cost and networth.
   Ship without them if needed, but leave the seams.
 - **Game updates break assumptions.** Skyblock reworks whole systems. Keep parsing tolerant:
