@@ -30,7 +30,12 @@ fn latest_log_file(dir: &Path) -> Result<PathBuf, LogsError> {
 pub fn tail(dir: &Path, max_lines: usize) -> Result<Vec<String>, LogsError> {
     let path = latest_log_file(dir)?;
     let content = std::fs::read_to_string(path)?;
-    let mut lines: Vec<String> = content.lines().rev().take(max_lines).map(String::from).collect();
+    let mut lines: Vec<String> = content
+        .lines()
+        .rev()
+        .take(max_lines)
+        .map(String::from)
+        .collect();
     lines.reverse();
     Ok(lines)
 }
