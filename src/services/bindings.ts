@@ -13,13 +13,70 @@ export const commands = {
 	getPanelLayout: () => typedError<{ [key in string]: number | null } | null, string>(__TAURI_INVOKE("get_panel_layout")),
 	setPanelLayout: (layout: { [key in string]: number | null }) => typedError<null, string>(__TAURI_INVOKE("set_panel_layout", { layout })),
 	getRecentLogs: (maxLines: number) => typedError<string[], string>(__TAURI_INVOKE("get_recent_logs", { maxLines })),
+	getBazaarProduct: (productId: string) => typedError<{
+	product_id: string,
+	name: string,
+	buy_price: number | null,
+	sell_price: number | null,
+	buy_volume: number,
+	sell_volume: number,
+	buy_orders: number,
+	sell_orders: number,
+	buy_moving_week: number,
+	sell_moving_week: number,
+	ts: number | null,
+	data_age_seconds: number,
+} | null, string>(__TAURI_INVOKE("get_bazaar_product", { productId })),
+	searchBazaar: (query: string, limit: number) => typedError<BazaarQuote[], string>(__TAURI_INVOKE("search_bazaar", { query, limit })),
+	getBazaarHistory: (productId: string, interval: string, from: number | null, to: number | null) => typedError<Candle[], string>(__TAURI_INVOKE("get_bazaar_history", { productId, interval, from, to })),
+	getBazaarSpreads: (minVolume: number | null, limit: number) => typedError<SpreadRow[], string>(__TAURI_INVOKE("get_bazaar_spreads", { minVolume, limit })),
 };
 
 /* Types */
+export type BazaarQuote = {
+	product_id: string,
+	name: string,
+	buy_price: number | null,
+	sell_price: number | null,
+	buy_volume: number,
+	sell_volume: number,
+	buy_orders: number,
+	sell_orders: number,
+	buy_moving_week: number,
+	sell_moving_week: number,
+	ts: number | null,
+	data_age_seconds: number,
+};
+
+export type Candle = {
+	product_id: string,
+	interval: string,
+	bucket: number | null,
+	open: number | null,
+	high: number | null,
+	low: number | null,
+	close: number | null,
+	volume: number,
+	data_age_seconds: number,
+};
+
 export type SettingsStatus = {
 	hypixel_api_key_set: boolean,
 	coflnet_token_set: boolean,
 	default_ign: string | null,
+};
+
+export type SpreadRow = {
+	product_id: string,
+	name: string,
+	buy_price: number | null,
+	sell_price: number | null,
+	spread: number | null,
+	spread_pct: number | null,
+	/**  Liquidity proxy: min(buy_moving_week, sell_moving_week) from the latest snapshot. */
+	volume: number,
+	ts: number | null,
+	data_age_seconds: number,
 };
 
 /* Tauri Specta runtime */

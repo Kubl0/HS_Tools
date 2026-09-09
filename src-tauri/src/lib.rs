@@ -2,6 +2,7 @@ mod commands;
 mod db;
 mod ingest;
 mod logs;
+mod services;
 mod settings;
 
 use logs::LogDir;
@@ -38,6 +39,10 @@ pub fn run() {
         commands::get_panel_layout,
         commands::set_panel_layout,
         commands::get_recent_logs,
+        commands::get_bazaar_product,
+        commands::search_bazaar,
+        commands::get_bazaar_history,
+        commands::get_bazaar_spreads,
     ]);
 
     #[cfg(debug_assertions)]

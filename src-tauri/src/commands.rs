@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use tauri::State;
 
-use crate::db::{Db, queries};
+use crate::db::{queries, Db};
 use crate::logs::{self, LogDir};
+use crate::services::bazaar;
 use crate::settings;
 
 const PANEL_LAYOUT_META_KEY: &str = "panel_layout";
@@ -71,4 +72,49 @@ pub fn set_panel_layout(db: State<'_, Db>, layout: PanelLayout) -> Result<(), St
 #[specta::specta]
 pub fn get_recent_logs(log_dir: State<'_, LogDir>, max_lines: u32) -> Result<Vec<String>, String> {
     logs::tail(&log_dir.0, max_lines as usize).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_bazaar_product(
+    db: State<'_, Db>,
+    product_id: String,
+) -> Result<Option<bazaar::BazaarQuote>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    bazaar::get_bazaar_product(&conn, &product_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn search_bazaar(
+    db: State<'_, Db>,
+    query: String,
+    limit: u32,
+) -> Result<Vec<bazaar::BazaarQuote>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    bazaar::search_bazaar(&conn, &query, limit as usize).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_bazaar_history(
+    db: State<'_, Db>,
+    product_id: String,
+    interval: String,
+    from: f64,
+    to: f64,
+) -> Result<Vec<bazaar::Candle>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    bazaar::get_bazaar_history(&conn, &product_id, &interval, from as i64, to as i64).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_bazaar_spreads(
+    db: State<'_, Db>,
+    min_volume: f64,
+    limit: u32,
+) -> Result<Vec<bazaar::SpreadRow>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    bazaar::get_bazaar_spreads(&conn, min_volume as i64, limit as usize).map_err(|e| e.to_string())
 }
