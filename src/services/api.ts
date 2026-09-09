@@ -28,4 +28,12 @@ export const api = {
   setPanelLayout: (layout: Record<string, number>) =>
     unwrap(commands.setPanelLayout(layout as Parameters<typeof commands.setPanelLayout>[0])),
   getRecentLogs: (maxLines: number) => unwrap(commands.getRecentLogs(maxLines)),
+  getBazaarProduct: (productId: string) => unwrap(commands.getBazaarProduct(productId)),
+  searchBazaar: (query: string, limit: number) => unwrap(commands.searchBazaar(query, limit)),
+  getBazaarHistory: (productId: string, interval: BazaarInterval, from: number, to: number) =>
+    unwrap(commands.getBazaarHistory(productId, interval, from, to)),
+  getBazaarSpreads: (minVolume: number, limit: number) =>
+    unwrap(commands.getBazaarSpreads(minVolume, limit)),
 };
+
+export type BazaarInterval = "5m" | "1h" | "1d";
