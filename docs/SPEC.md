@@ -65,7 +65,9 @@ sbc/
 │   │   ├── main.rs
 │   │   ├── db/
 │   │   │   ├── mod.rs           pool, WAL setup
-│   │   │   ├── migrations/      NNNN_name.sql, applied in order
+│   │   │   ├── migrations/      NNNN_name.sql, embedded via include_str! into an
+│   │   │   │                    ordered array in mod.rs and applied in order —
+│   │   │   │                    not read from disk at runtime
 │   │   │   └── queries.rs
 │   │   ├── ingest/
 │   │   │   ├── mod.rs           scheduler, shared rate limiter
@@ -383,7 +385,8 @@ the AI is instructed to mention it when data is older than 10 minutes.
 - [ ] `pnpm create tauri-app`, React + TS + Vite, strict mode on
 - [ ] Tailwind + shadcn/ui, dark theme
 - [ ] SQLite init, WAL, migration runner reading `db/migrations/*.sql`
-- [ ] Settings: Hypixel key, optional Coflnet token, default IGN — keychain-backed
+- [ ] Settings: Hypixel key + optional Coflnet token — keychain-backed; default IGN —
+      SQLite `meta` table (not a secret)
 - [ ] Panel grid with react-resizable-panels; layout persisted to SQLite
 - [ ] `Cmd+K` palette skeleton with a single `settings` command
 - [ ] `tracing` to a rotating log file; log viewer panel

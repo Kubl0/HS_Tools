@@ -1,0 +1,36 @@
+pub mod queries;
+
+use rusqlite::Connection;
+use std::path::Path;
+use std::sync::Mutex;
+
+pub struct Db(pub Mutex<Connection>);
+
+/// Append-only, in order. Never edit a migration once it has shipped —
+/// add a new one instead. Applied in order, tracked via `PRAGMA user_version`.
+const MIGRATIONS: &[(&str, &str)] = &[("0001_init", include_str!("migrations/0001_init.sql"))];
+
+pub fn init(db_path: &Path) -> rusqlite::Result<Db> {
+    let conn = Connection::open(db_path)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    run_migrations(&conn)?;
+    Ok(Db(Mutex::new(conn)))
+}
+
+fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {
+    let current_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let current_version = current_version as usize;
+
+    for (i, (name, sql)) in MIGRATIONS.iter().enumerate() {
+        let version = i + 1;
+        if version <= current_version {
+            continue;
+        }
+        conn.execute_batch(sql)?;
+        conn.pragma_update(None, "user_version", version as i64)?;
+        tracing::info!(migration = name, version, "applied migration");
+    }
+
+    Ok(())
+}

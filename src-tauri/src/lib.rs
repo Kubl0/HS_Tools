@@ -1,0 +1,69 @@
+mod commands;
+mod db;
+mod logs;
+mod settings;
+
+use logs::LogDir;
+use specta_typescript::Typescript;
+use tauri::Manager;
+use tauri_specta::{Builder, collect_commands};
+use tracing_subscriber::{EnvFilter, fmt, prelude::*};
+
+fn init_tracing(log_dir: &std::path::Path) -> tracing_appender::non_blocking::WorkerGuard {
+    let file_appender = tracing_appender::rolling::daily(log_dir, "sbc.log");
+    let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
+
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let file_layer = fmt::layer().with_writer(non_blocking).with_ansi(false);
+    let registry = tracing_subscriber::registry().with(filter).with(file_layer);
+
+    #[cfg(debug_assertions)]
+    registry.with(fmt::layer()).init();
+    #[cfg(not(debug_assertions))]
+    registry.init();
+
+    guard
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let specta_builder = Builder::<tauri::Wry>::new().commands(collect_commands![
+        commands::get_settings_status,
+        commands::set_hypixel_api_key,
+        commands::clear_hypixel_api_key,
+        commands::set_coflnet_token,
+        commands::clear_coflnet_token,
+        commands::set_default_ign,
+        commands::get_panel_layout,
+        commands::set_panel_layout,
+        commands::get_recent_logs,
+    ]);
+
+    #[cfg(debug_assertions)]
+    specta_builder
+        .export(Typescript::default(), "../src/services/bindings.ts")
+        .expect("failed to export typescript bindings");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(specta_builder.invoke_handler())
+        .setup(move |app| {
+            specta_builder.mount_events(app);
+
+            let log_dir = app.path().app_log_dir()?;
+            std::fs::create_dir_all(&log_dir)?;
+            let guard = init_tracing(&log_dir);
+            app.manage(guard);
+            app.manage(LogDir(log_dir));
+
+            let app_data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&app_data_dir)?;
+            let db = db::init(&app_data_dir.join("sbc.db"))?;
+            app.manage(db);
+
+            tracing::info!("sbc started");
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
