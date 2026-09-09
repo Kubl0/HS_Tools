@@ -35,6 +35,12 @@ struct BazaarProduct {
     quick_status: QuickStatus,
 }
 
+// `default` on every field is a deliberate tolerant-parsing tradeoff (see
+// CLAUDE.md "Data safety"): if Hypixel ever omits one, it silently becomes
+// 0 here rather than failing the whole poll — indistinguishable from a
+// genuine 0. Hypixel's bazaar payload reliably includes all quick_status
+// fields today, so this is a latent risk, not an active bug; revisit with
+// Option<T> + explicit "field missing" handling if that ever changes.
 #[derive(Deserialize)]
 struct QuickStatus {
     #[serde(rename = "sellPrice", default)]

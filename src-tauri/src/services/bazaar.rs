@@ -78,7 +78,9 @@ pub struct SpreadRow {
     pub buy_price: f64,
     pub sell_price: f64,
     pub spread: f64,
-    pub spread_pct: f64,
+    /// None when sell_price is 0 (no instant-sell demand) — an undefined
+    /// percentage, not a real 0%. Never coerce this to 0.0.
+    pub spread_pct: Option<f64>,
     /// Liquidity proxy: min(buy_moving_week, sell_moving_week) from the latest snapshot.
     pub volume: i32,
     pub ts: f64,
@@ -160,11 +162,7 @@ pub fn get_bazaar_spreads(conn: &Connection, min_volume: i64, limit: usize) -> R
                 return None;
             }
             let spread = row.buy_price - row.sell_price;
-            let spread_pct = if row.sell_price > 0.0 {
-                spread / row.sell_price * 100.0
-            } else {
-                0.0
-            };
+            let spread_pct = (row.sell_price > 0.0).then(|| spread / row.sell_price * 100.0);
             let data_age_seconds = (now_unix() - row.ts).max(0) as i32;
             Some(SpreadRow {
                 product_id: row.product_id,

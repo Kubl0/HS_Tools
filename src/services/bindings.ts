@@ -72,6 +72,10 @@ export type SpreadRow = {
 	buy_price: number | null,
 	sell_price: number | null,
 	spread: number | null,
+	/**
+	 *  None when sell_price is 0 (no instant-sell demand) — an undefined
+	 *  percentage, not a real 0%. Never coerce this to 0.0.
+	 */
 	spread_pct: number | null,
 	/**  Liquidity proxy: min(buy_moving_week, sell_moving_week) from the latest snapshot. */
 	volume: number,

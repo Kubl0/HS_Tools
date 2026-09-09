@@ -25,12 +25,24 @@ type SortDir = "asc" | "desc";
 interface Row {
   productId: string;
   name: string;
-  buyPrice: number;
-  sellPrice: number;
-  spread: number;
+  /** null when Hypixel's price is missing/non-finite — render as unavailable, never as 0. */
+  buyPrice: number | null;
+  sellPrice: number | null;
+  spread: number | null;
   buyOrders: number;
   sellOrders: number;
   dataAgeSeconds: number;
+}
+
+/** Nulls (no data) always sort last, regardless of direction. */
+function compareNullableNumber(a: number | null, b: number | null, dir: 1 | -1): number {
+  if (a === null) return b === null ? 0 : 1;
+  if (b === null) return -1;
+  return (a - b) * dir;
+}
+
+function priceCell(value: number | null) {
+  return value === null ? <span className="text-muted-foreground">—</span> : formatPrice(value);
 }
 
 const COLUMNS: { key: SortKey; label: string; defaultDir: SortDir }[] = [
@@ -75,9 +87,9 @@ export function BazaarPanel() {
   const rows: Row[] = (data ?? []).map((q) => ({
     productId: q.product_id,
     name: q.name,
-    buyPrice: q.buy_price ?? 0,
-    sellPrice: q.sell_price ?? 0,
-    spread: (q.buy_price ?? 0) - (q.sell_price ?? 0),
+    buyPrice: q.buy_price,
+    sellPrice: q.sell_price,
+    spread: q.buy_price !== null && q.sell_price !== null ? q.buy_price - q.sell_price : null,
     buyOrders: q.buy_orders,
     sellOrders: q.sell_orders,
     dataAgeSeconds: q.data_age_seconds,
@@ -86,7 +98,7 @@ export function BazaarPanel() {
   const sorted = [...rows].sort((a, b) => {
     const dir = sortDir === "asc" ? 1 : -1;
     if (sortKey === "name") return a.name.localeCompare(b.name) * dir;
-    return (a[sortKey] - b[sortKey]) * dir;
+    return compareNullableNumber(a[sortKey], b[sortKey], dir);
   });
 
   function handleSort(key: SortKey) {
@@ -171,9 +183,9 @@ export function BazaarPanel() {
                       )}
                     >
                       <td className="px-2 py-1 font-medium">{row.name}</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{formatPrice(row.buyPrice)}</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{formatPrice(row.sellPrice)}</td>
-                      <td className="px-2 py-1 text-right tabular-nums">{formatPrice(row.spread)}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{priceCell(row.buyPrice)}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{priceCell(row.sellPrice)}</td>
+                      <td className="px-2 py-1 text-right tabular-nums">{priceCell(row.spread)}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{formatCount(row.buyOrders)}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{formatCount(row.sellOrders)}</td>
                     </tr>
