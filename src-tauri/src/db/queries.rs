@@ -1,4 +1,7 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{params, Connection, OptionalExtension};
+
+pub const BAZAAR_ROLLUP_CHECKPOINT_KEY: &str = "bazaar_rollup_checkpoint";
+pub const LAST_BAZAAR_SWEEP_KEY: &str = "last_bazaar_sweep";
 
 pub fn get_meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
@@ -14,4 +17,251 @@ pub fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<(
         params![key, value],
     )?;
     Ok(())
+}
+
+// --- items (NEU-REPO) -------------------------------------------------
+
+pub struct ItemRow {
+    pub id: String,
+    pub name: String,
+    pub tier: Option<String>,
+    pub category: Option<String>,
+    pub npc_sell: Option<f64>,
+    pub recipe_json: Option<String>,
+    pub raw_json: String,
+    pub updated_at: i64,
+}
+
+pub fn upsert_items(conn: &mut Connection, rows: &[ItemRow]) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO items (id, name, tier, category, npc_sell, recipe_json, raw_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name, tier = excluded.tier, category = excluded.category,
+                npc_sell = excluded.npc_sell, recipe_json = excluded.recipe_json,
+                raw_json = excluded.raw_json, updated_at = excluded.updated_at",
+        )?;
+        for r in rows {
+            stmt.execute(params![
+                r.id,
+                r.name,
+                r.tier,
+                r.category,
+                r.npc_sell,
+                r.recipe_json,
+                r.raw_json,
+                r.updated_at
+            ])?;
+        }
+    }
+    tx.commit()
+}
+
+// --- bazaar snapshots ---------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct BazaarSnapshotRow {
+    pub product_id: String,
+    pub ts: i64,
+    pub buy_price: f64,
+    pub sell_price: f64,
+    pub buy_volume: i64,
+    pub sell_volume: i64,
+    pub buy_orders: i64,
+    pub sell_orders: i64,
+    pub buy_moving_week: i64,
+    pub sell_moving_week: i64,
+}
+
+pub fn insert_bazaar_snapshots(
+    conn: &mut Connection,
+    rows: &[BazaarSnapshotRow],
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT OR IGNORE INTO bazaar_snapshots
+             (product_id, ts, buy_price, sell_price, buy_volume, sell_volume,
+              buy_orders, sell_orders, buy_moving_week, sell_moving_week)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+        )?;
+        for r in rows {
+            stmt.execute(params![
+                r.product_id,
+                r.ts,
+                r.buy_price,
+                r.sell_price,
+                r.buy_volume,
+                r.sell_volume,
+                r.buy_orders,
+                r.sell_orders,
+                r.buy_moving_week,
+                r.sell_moving_week
+            ])?;
+        }
+    }
+    tx.commit()
+}
+
+const LATEST_SNAPSHOT_SELECT: &str = "SELECT bs.product_id, bs.ts, bs.buy_price, bs.sell_price, \
+    bs.buy_volume, bs.sell_volume, bs.buy_orders, bs.sell_orders, bs.buy_moving_week, bs.sell_moving_week, \
+    COALESCE(i.name, bs.product_id) \
+    FROM bazaar_snapshots bs LEFT JOIN items i ON i.id = bs.product_id";
+
+fn map_latest_snapshot_row(row: &rusqlite::Row) -> rusqlite::Result<(BazaarSnapshotRow, String)> {
+    Ok((
+        BazaarSnapshotRow {
+            product_id: row.get(0)?,
+            ts: row.get(1)?,
+            buy_price: row.get(2)?,
+            sell_price: row.get(3)?,
+            buy_volume: row.get(4)?,
+            sell_volume: row.get(5)?,
+            buy_orders: row.get(6)?,
+            sell_orders: row.get(7)?,
+            buy_moving_week: row.get(8)?,
+            sell_moving_week: row.get(9)?,
+        },
+        row.get(10)?,
+    ))
+}
+
+/// Latest snapshot per product, joined with the item name when known.
+pub fn latest_bazaar_snapshots(
+    conn: &Connection,
+) -> rusqlite::Result<Vec<(BazaarSnapshotRow, String)>> {
+    let sql = format!(
+        "{LATEST_SNAPSHOT_SELECT}
+         JOIN (SELECT product_id, MAX(ts) AS ts FROM bazaar_snapshots GROUP BY product_id) latest
+           ON bs.product_id = latest.product_id AND bs.ts = latest.ts"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], map_latest_snapshot_row)?.collect();
+    rows
+}
+
+pub fn latest_bazaar_snapshot_for(
+    conn: &Connection,
+    product_id: &str,
+) -> rusqlite::Result<Option<(BazaarSnapshotRow, String)>> {
+    let sql =
+        format!("{LATEST_SNAPSHOT_SELECT} WHERE bs.product_id = ?1 ORDER BY bs.ts DESC LIMIT 1");
+    conn.query_row(&sql, params![product_id], map_latest_snapshot_row)
+        .optional()
+}
+
+pub fn prune_bazaar_snapshots(conn: &Connection, cutoff_ts: i64) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM bazaar_snapshots WHERE ts < ?1",
+        params![cutoff_ts],
+    )
+}
+
+/// Minimal per-snapshot data needed to build OHLCV candles.
+pub struct RawSnapshotPoint {
+    pub product_id: String,
+    pub ts: i64,
+    pub buy_price: f64,
+    pub sell_price: f64,
+    pub buy_volume: i64,
+    pub sell_volume: i64,
+}
+
+/// Ordered by (product_id, ts) so callers can accumulate per-bucket state in
+/// a single streaming pass.
+pub fn bazaar_snapshots_since(
+    conn: &Connection,
+    since_ts: i64,
+) -> rusqlite::Result<Vec<RawSnapshotPoint>> {
+    let mut stmt = conn.prepare(
+        "SELECT product_id, ts, buy_price, sell_price, buy_volume, sell_volume
+         FROM bazaar_snapshots WHERE ts >= ?1 ORDER BY product_id, ts",
+    )?;
+    let rows = stmt
+        .query_map(params![since_ts], |row| {
+            Ok(RawSnapshotPoint {
+                product_id: row.get(0)?,
+                ts: row.get(1)?,
+                buy_price: row.get(2)?,
+                sell_price: row.get(3)?,
+                buy_volume: row.get(4)?,
+                sell_volume: row.get(5)?,
+            })
+        })?
+        .collect();
+    rows
+}
+
+// --- bazaar candles -------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct CandleRow {
+    pub product_id: String,
+    pub bucket: i64,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub close: f64,
+    pub volume: i64,
+}
+
+pub fn upsert_bazaar_candles(
+    conn: &mut Connection,
+    interval: &str,
+    candles: &[CandleRow],
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO bazaar_candles (product_id, bucket, interval, open, high, low, close, volume)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(product_id, interval, bucket) DO UPDATE SET
+                open = excluded.open, high = excluded.high, low = excluded.low,
+                close = excluded.close, volume = excluded.volume",
+        )?;
+        for c in candles {
+            stmt.execute(params![
+                c.product_id,
+                c.bucket,
+                interval,
+                c.open,
+                c.high,
+                c.low,
+                c.close,
+                c.volume
+            ])?;
+        }
+    }
+    tx.commit()
+}
+
+pub fn bazaar_candles_range(
+    conn: &Connection,
+    product_id: &str,
+    interval: &str,
+    from: i64,
+    to: i64,
+) -> rusqlite::Result<Vec<CandleRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT product_id, bucket, open, high, low, close, volume
+         FROM bazaar_candles
+         WHERE product_id = ?1 AND interval = ?2 AND bucket BETWEEN ?3 AND ?4
+         ORDER BY bucket ASC",
+    )?;
+    let rows = stmt
+        .query_map(params![product_id, interval, from, to], |row| {
+            Ok(CandleRow {
+                product_id: row.get(0)?,
+                bucket: row.get(1)?,
+                open: row.get(2)?,
+                high: row.get(3)?,
+                low: row.get(4)?,
+                close: row.get(5)?,
+                volume: row.get(6)?,
+            })
+        })?
+        .collect();
+    rows
 }

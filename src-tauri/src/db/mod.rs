@@ -6,9 +6,20 @@ use std::sync::Mutex;
 
 pub struct Db(pub Mutex<Connection>);
 
+/// Unix timestamp in seconds. All `ts`/`bucket` columns store this.
+pub fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock before unix epoch")
+        .as_secs() as i64
+}
+
 /// Append-only, in order. Never edit a migration once it has shipped —
 /// add a new one instead. Applied in order, tracked via `PRAGMA user_version`.
-const MIGRATIONS: &[(&str, &str)] = &[("0001_init", include_str!("migrations/0001_init.sql"))];
+const MIGRATIONS: &[(&str, &str)] = &[
+    ("0001_init", include_str!("migrations/0001_init.sql")),
+    ("0002_bazaar", include_str!("migrations/0002_bazaar.sql")),
+];
 
 pub fn init(db_path: &Path) -> rusqlite::Result<Db> {
     let conn = Connection::open(db_path)?;
