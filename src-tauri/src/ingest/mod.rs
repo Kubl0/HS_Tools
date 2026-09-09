@@ -1,4 +1,5 @@
 pub mod hypixel;
+pub mod neu_repo;
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -41,5 +42,6 @@ impl HypixelClient {
 /// Starts every M1 background job. Called once from `setup()`.
 pub fn spawn_all(app: AppHandle) {
     let hypixel = Arc::new(HypixelClient::new());
-    hypixel::spawn_bazaar_poller(app, hypixel);
+    hypixel::spawn_bazaar_poller(app.clone(), hypixel);
+    neu_repo::spawn_sync_loop(app);
 }
