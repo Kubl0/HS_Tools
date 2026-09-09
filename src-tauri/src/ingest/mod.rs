@@ -1,0 +1,45 @@
+pub mod hypixel;
+
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+use governor::clock::DefaultClock;
+use governor::state::{InMemoryState, NotKeyed};
+use governor::{Quota, RateLimiter};
+use tauri::AppHandle;
+
+const USER_AGENT: &str = "sbc/0.1 (+github.com/Kubl0/HS_Tools)";
+
+pub type HypixelRateLimiter = RateLimiter<NotKeyed, InMemoryState, DefaultClock>;
+
+/// Shared HTTP client + rate limiter for every `api.hypixel.net` call.
+/// One limiter instance is reused across pollers (bazaar now, auctions/
+/// auctions_ended in M2) so they never collectively exceed the budget.
+pub struct HypixelClient {
+    pub http: reqwest::Client,
+    pub limiter: HypixelRateLimiter,
+}
+
+impl HypixelClient {
+    fn new() -> Self {
+        let http = reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .build()
+            .expect("failed to build reqwest client");
+        // Keyless endpoints publish no documented rate limit; 2 req/s with a
+        // burst of 4 is comfortably under anything Hypixel would object to
+        // for a single desktop client.
+        let quota =
+            Quota::per_second(NonZeroU32::new(2).unwrap()).allow_burst(NonZeroU32::new(4).unwrap());
+        Self {
+            http,
+            limiter: RateLimiter::direct(quota),
+        }
+    }
+}
+
+/// Starts every M1 background job. Called once from `setup()`.
+pub fn spawn_all(app: AppHandle) {
+    let hypixel = Arc::new(HypixelClient::new());
+    hypixel::spawn_bazaar_poller(app, hypixel);
+}

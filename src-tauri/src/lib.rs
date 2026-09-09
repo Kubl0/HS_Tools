@@ -1,13 +1,14 @@
 mod commands;
 mod db;
+mod ingest;
 mod logs;
 mod settings;
 
 use logs::LogDir;
 use specta_typescript::Typescript;
 use tauri::Manager;
-use tauri_specta::{Builder, collect_commands};
-use tracing_subscriber::{EnvFilter, fmt, prelude::*};
+use tauri_specta::{collect_commands, Builder};
+use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 fn init_tracing(log_dir: &std::path::Path) -> tracing_appender::non_blocking::WorkerGuard {
     let file_appender = tracing_appender::rolling::daily(log_dir, "sbc.log");
@@ -60,6 +61,8 @@ pub fn run() {
             std::fs::create_dir_all(&app_data_dir)?;
             let db = db::init(&app_data_dir.join("sbc.db"))?;
             app.manage(db);
+
+            ingest::spawn_all(app.handle().clone());
 
             tracing::info!("sbc started");
             Ok(())
