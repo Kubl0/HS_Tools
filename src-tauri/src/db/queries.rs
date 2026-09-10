@@ -2,6 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 pub const BAZAAR_ROLLUP_CHECKPOINT_KEY: &str = "bazaar_rollup_checkpoint";
 pub const LAST_BAZAAR_SWEEP_KEY: &str = "last_bazaar_sweep";
+pub const LAST_AUCTIONS_SWEEP_LASTUPDATED_KEY: &str = "last_auctions_sweep_lastupdated";
 
 pub fn get_meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
@@ -235,6 +236,157 @@ pub fn upsert_bazaar_candles(
         }
     }
     tx.commit()
+}
+
+// --- auction sales (auctions_ended, M2a) ----------------------------------
+
+#[derive(Debug, Clone)]
+pub struct AuctionSaleRow {
+    pub uuid: String,
+    pub item_id: Option<String>,
+    pub ts: i64,
+    pub price: f64,
+    pub bin: bool,
+    /// `None` only when identity decode failed outright — see
+    /// `ItemIdentity::count` in `ingest::hypixel`.
+    pub count: Option<i32>,
+    pub item_name: Option<String>,
+    pub tier: Option<String>,
+    pub attributes_json: Option<String>,
+}
+
+/// `INSERT OR IGNORE`: auctions_ended's rolling 60s window can overlap
+/// slightly between polls, and `uuid` is the auction's own id, so a repeat
+/// is a harmless no-op rather than a real duplicate sale.
+pub fn insert_auction_sales(
+    conn: &mut Connection,
+    rows: &[AuctionSaleRow],
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT OR IGNORE INTO auction_sales
+             (uuid, item_id, ts, price, bin, count, item_name, tier, attributes_json)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        )?;
+        for r in rows {
+            stmt.execute(params![
+                r.uuid,
+                r.item_id,
+                r.ts,
+                r.price,
+                r.bin,
+                r.count,
+                r.item_name,
+                r.tier,
+                r.attributes_json
+            ])?;
+        }
+    }
+    tx.commit()
+}
+
+fn map_sale_row(row: &rusqlite::Row) -> rusqlite::Result<AuctionSaleRow> {
+    Ok(AuctionSaleRow {
+        uuid: row.get(0)?,
+        item_id: row.get(1)?,
+        ts: row.get(2)?,
+        price: row.get(3)?,
+        bin: row.get(4)?,
+        count: row.get(5)?,
+        item_name: row.get(6)?,
+        tier: row.get(7)?,
+        attributes_json: row.get(8)?,
+    })
+}
+
+/// Ordered newest-first, matching how sale history is displayed.
+pub fn sale_history_for(
+    conn: &Connection,
+    item_id: &str,
+    since_ts: i64,
+) -> rusqlite::Result<Vec<AuctionSaleRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT uuid, item_id, ts, price, bin, count, item_name, tier, attributes_json
+         FROM auction_sales WHERE item_id = ?1 AND ts >= ?2 ORDER BY ts DESC",
+    )?;
+    let rows = stmt
+        .query_map(params![item_id, since_ts], map_sale_row)?
+        .collect();
+    rows
+}
+
+// --- active bins (auctions sweep, M2a) ------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct ActiveBinRow {
+    pub uuid: String,
+    pub item_id: Option<String>,
+    pub price: f64,
+    /// `None` only when identity decode failed outright — see
+    /// `ItemIdentity::count` in `ingest::hypixel`.
+    pub count: Option<i32>,
+    pub ends_at: i64,
+    pub item_name: Option<String>,
+    pub attributes_json: Option<String>,
+}
+
+/// Transactional replace: the whole table is swapped for the new sweep's
+/// contents in one transaction, per docs/SPEC.md §8 M2a, so a reader never
+/// observes a half-swept table.
+pub fn replace_active_bins(
+    conn: &mut Connection,
+    rows: &[ActiveBinRow],
+    swept_at: i64,
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        tx.execute("DELETE FROM active_bins", [])?;
+        let mut stmt = tx.prepare(
+            "INSERT INTO active_bins
+             (uuid, item_id, price, count, ends_at, item_name, attributes_json, swept_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+        )?;
+        for r in rows {
+            stmt.execute(params![
+                r.uuid,
+                r.item_id,
+                r.price,
+                r.count,
+                r.ends_at,
+                r.item_name,
+                r.attributes_json,
+                swept_at
+            ])?;
+        }
+    }
+    tx.commit()
+}
+
+pub fn lowest_active_bin_for(
+    conn: &Connection,
+    item_id: &str,
+) -> rusqlite::Result<Option<(ActiveBinRow, i64)>> {
+    conn.query_row(
+        "SELECT uuid, item_id, price, count, ends_at, item_name, attributes_json, swept_at
+         FROM active_bins WHERE item_id = ?1 ORDER BY price ASC LIMIT 1",
+        params![item_id],
+        |row| {
+            Ok((
+                ActiveBinRow {
+                    uuid: row.get(0)?,
+                    item_id: row.get(1)?,
+                    price: row.get(2)?,
+                    count: row.get(3)?,
+                    ends_at: row.get(4)?,
+                    item_name: row.get(5)?,
+                    attributes_json: row.get(6)?,
+                },
+                row.get(7)?,
+            ))
+        },
+    )
+    .optional()
 }
 
 pub fn bazaar_candles_range(

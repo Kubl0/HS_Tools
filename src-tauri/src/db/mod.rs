@@ -19,6 +19,10 @@ pub fn now_unix() -> i64 {
 const MIGRATIONS: &[(&str, &str)] = &[
     ("0001_init", include_str!("migrations/0001_init.sql")),
     ("0002_bazaar", include_str!("migrations/0002_bazaar.sql")),
+    (
+        "0003_auctions",
+        include_str!("migrations/0003_auctions.sql"),
+    ),
 ];
 
 pub fn init(db_path: &Path) -> rusqlite::Result<Db> {
