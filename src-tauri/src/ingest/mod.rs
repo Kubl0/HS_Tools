@@ -15,8 +15,8 @@ const USER_AGENT: &str = "sbc/0.1 (+github.com/Kubl0/HS_Tools)";
 pub type HypixelRateLimiter = RateLimiter<NotKeyed, InMemoryState, DefaultClock>;
 
 /// Shared HTTP client + rate limiter for every `api.hypixel.net` call.
-/// One limiter instance is reused across pollers (bazaar now, auctions/
-/// auctions_ended in M2) so they never collectively exceed the budget.
+/// One limiter instance is reused across every poller (bazaar, auctions,
+/// auctions_ended) so they never collectively exceed the budget.
 pub struct HypixelClient {
     pub http: reqwest::Client,
     pub limiter: HypixelRateLimiter,
@@ -40,11 +40,14 @@ impl HypixelClient {
     }
 }
 
-/// Starts every M1 background job: the bazaar poller, the NEU-REPO sync
-/// loop, and the nightly candle rollup + prune. Called once from `setup()`.
+/// Starts every background job: the bazaar poller, the auctions_ended
+/// poller, the full auctions sweep, the NEU-REPO sync loop, and the nightly
+/// candle rollup + prune. Called once from `setup()`.
 pub fn spawn_all(app: AppHandle) {
     let hypixel = Arc::new(HypixelClient::new());
     hypixel::spawn_bazaar_poller(app.clone(), hypixel.clone());
+    hypixel::spawn_auctions_ended_poller(app.clone(), hypixel.clone());
+    hypixel::spawn_auctions_sweep(app.clone(), hypixel.clone());
     neu_repo::spawn_sync_loop(app.clone());
     rollup::spawn_nightly_job(app);
 }
