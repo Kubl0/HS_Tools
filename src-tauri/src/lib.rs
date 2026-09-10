@@ -43,6 +43,9 @@ pub fn run() {
         commands::search_bazaar,
         commands::get_bazaar_history,
         commands::get_bazaar_spreads,
+        commands::get_lowest_bin,
+        commands::get_sale_history,
+        commands::get_auction_stats,
     ]);
 
     #[cfg(debug_assertions)]

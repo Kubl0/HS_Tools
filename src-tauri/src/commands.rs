@@ -3,6 +3,7 @@ use tauri::State;
 
 use crate::db::{queries, Db};
 use crate::logs::{self, LogDir};
+use crate::services::auctions;
 use crate::services::bazaar;
 use crate::settings;
 
@@ -105,7 +106,8 @@ pub fn get_bazaar_history(
     to: f64,
 ) -> Result<Vec<bazaar::Candle>, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
-    bazaar::get_bazaar_history(&conn, &product_id, &interval, from as i64, to as i64).map_err(|e| e.to_string())
+    bazaar::get_bazaar_history(&conn, &product_id, &interval, from as i64, to as i64)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -117,4 +119,36 @@ pub fn get_bazaar_spreads(
 ) -> Result<Vec<bazaar::SpreadRow>, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     bazaar::get_bazaar_spreads(&conn, min_volume as i64, limit as usize).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_lowest_bin(
+    db: State<'_, Db>,
+    item_id: String,
+) -> Result<Option<auctions::PriceQuote>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    auctions::get_lowest_bin(&conn, &item_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_sale_history(
+    db: State<'_, Db>,
+    item_id: String,
+    days: u32,
+) -> Result<Vec<auctions::Sale>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    auctions::get_sale_history(&conn, &item_id, days as i64).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_auction_stats(
+    db: State<'_, Db>,
+    item_id: String,
+    days: u32,
+) -> Result<auctions::AuctionStats, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    auctions::get_auction_stats(&conn, &item_id, days as i64).map_err(|e| e.to_string())
 }

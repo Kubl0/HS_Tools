@@ -87,11 +87,19 @@ pub struct SpreadRow {
     pub data_age_seconds: i32,
 }
 
-pub fn get_bazaar_product(conn: &Connection, product_id: &str) -> Result<Option<BazaarQuote>, BazaarError> {
-    Ok(queries::latest_bazaar_snapshot_for(conn, product_id)?.map(|(row, name)| BazaarQuote::from_row(row, name)))
+pub fn get_bazaar_product(
+    conn: &Connection,
+    product_id: &str,
+) -> Result<Option<BazaarQuote>, BazaarError> {
+    Ok(queries::latest_bazaar_snapshot_for(conn, product_id)?
+        .map(|(row, name)| BazaarQuote::from_row(row, name)))
 }
 
-pub fn search_bazaar(conn: &Connection, query: &str, limit: usize) -> Result<Vec<BazaarQuote>, BazaarError> {
+pub fn search_bazaar(
+    conn: &Connection,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<BazaarQuote>, BazaarError> {
     let candidates = queries::latest_bazaar_snapshots(conn)?;
 
     if query.trim().is_empty() {
@@ -136,23 +144,29 @@ pub fn get_bazaar_history(
         return Err(BazaarError::InvalidInterval(interval.to_string()));
     }
     let now = now_unix();
-    Ok(queries::bazaar_candles_range(conn, product_id, interval, from, to)?
-        .into_iter()
-        .map(|c| Candle {
-            product_id: c.product_id,
-            interval: interval.to_string(),
-            bucket: c.bucket as f64,
-            open: c.open,
-            high: c.high,
-            low: c.low,
-            close: c.close,
-            volume: c.volume as i32,
-            data_age_seconds: (now - c.bucket).max(0) as i32,
-        })
-        .collect())
+    Ok(
+        queries::bazaar_candles_range(conn, product_id, interval, from, to)?
+            .into_iter()
+            .map(|c| Candle {
+                product_id: c.product_id,
+                interval: interval.to_string(),
+                bucket: c.bucket as f64,
+                open: c.open,
+                high: c.high,
+                low: c.low,
+                close: c.close,
+                volume: c.volume as i32,
+                data_age_seconds: (now - c.bucket).max(0) as i32,
+            })
+            .collect(),
+    )
 }
 
-pub fn get_bazaar_spreads(conn: &Connection, min_volume: i64, limit: usize) -> Result<Vec<SpreadRow>, BazaarError> {
+pub fn get_bazaar_spreads(
+    conn: &Connection,
+    min_volume: i64,
+    limit: usize,
+) -> Result<Vec<SpreadRow>, BazaarError> {
     let candidates = queries::latest_bazaar_snapshots(conn)?;
     let mut rows: Vec<SpreadRow> = candidates
         .into_iter()
@@ -177,7 +191,11 @@ pub fn get_bazaar_spreads(conn: &Connection, min_volume: i64, limit: usize) -> R
             })
         })
         .collect();
-    rows.sort_by(|a, b| b.spread.partial_cmp(&a.spread).unwrap_or(std::cmp::Ordering::Equal));
+    rows.sort_by(|a, b| {
+        b.spread
+            .partial_cmp(&a.spread)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     rows.truncate(limit);
     Ok(rows)
 }
