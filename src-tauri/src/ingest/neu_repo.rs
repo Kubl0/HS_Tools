@@ -94,7 +94,10 @@ fn run_git(cwd: &Path, args: &[&str]) -> Result<(), NeuRepoError> {
 }
 
 /// Strips Minecraft `§`-prefixed color/format codes.
-fn strip_color_codes(s: &str) -> String {
+///
+/// `pub(crate)`: also reused by `hypixel.rs`'s identity-only NBT decode to
+/// clean item display names.
+pub(crate) fn strip_color_codes(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
     while let Some(c) = chars.next() {
@@ -110,7 +113,10 @@ fn strip_color_codes(s: &str) -> String {
 /// NEU item files don't carry a dedicated rarity field; it's embedded in the
 /// last non-empty lore line (e.g. "§6§lLEGENDARY DUNGEON SWORD"). Best-effort
 /// only — items with no recognizable rarity line are left untiered.
-fn extract_tier(lore: &[String]) -> Option<String> {
+///
+/// `pub(crate)`: also reused by `hypixel.rs`'s identity-only NBT decode,
+/// since `auctions_ended` doesn't expose `tier` as plain JSON either.
+pub(crate) fn extract_tier(lore: &[String]) -> Option<String> {
     for line in lore.iter().rev() {
         let clean = strip_color_codes(line).to_uppercase();
         if clean.trim().is_empty() {

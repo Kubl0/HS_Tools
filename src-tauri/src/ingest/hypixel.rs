@@ -1,12 +1,16 @@
 use std::collections::HashMap;
+use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
 use thiserror::Error;
 
 use crate::db::{now_unix, queries, Db};
+use crate::ingest::neu_repo::{extract_tier, strip_color_codes};
 use crate::ingest::HypixelClient;
 
 const BAZAAR_URL: &str = "https://api.hypixel.net/v2/skyblock/bazaar";
@@ -127,6 +131,115 @@ async fn poll_once(app: &AppHandle, client: &HypixelClient) -> Result<(), PollEr
 
     tracing::info!(products = count, ts, "bazaar snapshot recorded");
     Ok(())
+}
+
+// --- item identity decode (narrow, pulled forward from M4b) --------------
+//
+// `auctions_ended` never exposes `item_id`/`item_name`/`tier` as plain JSON,
+// only `item_bytes` (base64 + gzip + NBT). Neither does `auctions` expose
+// SkyBlock's internal item id — only the display name/tier/category, which
+// is enough for the sweep but not for keying rows the way `items.id` does.
+// This function decodes just enough of `item_bytes` to identify a row:
+// `ExtraAttributes.id`, stack `Count`, and a raw (uninterpreted) dump of
+// `ExtraAttributes` for `attributes_json`. It does not know about modifier
+// percentages, reforges, or valuation — that is still all M4b's job, built
+// on top of this rather than re-deriving it. See docs/SPEC.md §8 M2a note.
+
+#[derive(Debug, Default, Clone)]
+pub(crate) struct ItemIdentity {
+    pub item_id: Option<String>,
+    /// `None` only when the NBT itself couldn't be decoded at all — not to be
+    /// confused with a decoded stack whose `Count` tag was merely absent
+    /// (that legitimately defaults to 1, see `default_count`). `0` is a real
+    /// value this could take if ever misused as "unknown"; never coerce a
+    /// decode failure to it.
+    pub count: Option<i32>,
+    pub item_name: Option<String>,
+    pub tier: Option<String>,
+    pub attributes_json: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ItemBytesRoot {
+    #[serde(default)]
+    i: Vec<NbtItemStack>,
+}
+
+#[derive(Deserialize)]
+struct NbtItemStack {
+    #[serde(rename = "Count", default = "default_count")]
+    count: i8,
+    tag: Option<NbtItemTag>,
+}
+
+fn default_count() -> i8 {
+    1
+}
+
+#[derive(Deserialize)]
+struct NbtItemTag {
+    #[serde(rename = "ExtraAttributes", default)]
+    extra_attributes: Option<HashMap<String, fastnbt::Value>>,
+    display: Option<NbtDisplay>,
+}
+
+#[derive(Deserialize)]
+struct NbtDisplay {
+    #[serde(rename = "Name")]
+    name: Option<String>,
+    #[serde(rename = "Lore", default)]
+    lore: Vec<String>,
+}
+
+fn decode_item_bytes(b64: &str) -> Option<Vec<u8>> {
+    let compressed = BASE64.decode(b64).ok()?;
+    let mut decoder = flate2::read::GzDecoder::new(&compressed[..]);
+    let mut buf = Vec::new();
+    decoder.read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// Tolerant by design (see CLAUDE.md "Data safety"): any decode failure at
+/// any step just yields an empty identity rather than failing the whole
+/// poll. A row with `item_id: None` is inspectable and excluded from
+/// per-item lookups; it is never silently mislabeled.
+pub(crate) fn extract_item_identity(item_bytes_b64: &str) -> ItemIdentity {
+    let Some(raw) = decode_item_bytes(item_bytes_b64) else {
+        return ItemIdentity::default();
+    };
+    let Ok(root) = fastnbt::from_bytes::<ItemBytesRoot>(&raw) else {
+        return ItemIdentity::default();
+    };
+    let Some(item) = root.i.into_iter().next() else {
+        return ItemIdentity::default();
+    };
+
+    let count = Some(item.count.max(1) as i32);
+    let extra = item.tag.as_ref().and_then(|t| t.extra_attributes.clone());
+
+    let item_id = extra
+        .as_ref()
+        .and_then(|m| m.get("id"))
+        .and_then(|v| match v {
+            fastnbt::Value::String(s) => Some(s.clone()),
+            _ => None,
+        });
+    let attributes_json = extra.as_ref().and_then(|m| serde_json::to_string(m).ok());
+
+    let display = item.tag.and_then(|t| t.display);
+    let item_name = display
+        .as_ref()
+        .and_then(|d| d.name.as_deref())
+        .map(strip_color_codes);
+    let tier = display.as_ref().and_then(|d| extract_tier(&d.lore));
+
+    ItemIdentity {
+        item_id,
+        count,
+        item_name,
+        tier,
+        attributes_json,
+    }
 }
 
 // --- auctions_ended poller (M2a) ------------------------------------------
@@ -325,4 +438,89 @@ async fn sweep_auctions_once(app: &AppHandle, client: &HypixelClient) -> Result<
 
     tracing::info!(bins = count, pages = total_pages, "auctions sweep complete");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Round-trips a synthetic item through the same encode Hypixel uses
+    /// (gzip + NBT list-of-compounds under root tag "i") so a regression in
+    /// `extract_item_identity` fails loudly instead of silently nulling
+    /// every `item_id` in production.
+    #[test]
+    fn extract_item_identity_decodes_synthetic_item() {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+
+        let mut extra_attributes = HashMap::new();
+        extra_attributes.insert(
+            "id".to_string(),
+            fastnbt::Value::String("HYPERION".to_string()),
+        );
+        extra_attributes.insert("hot_potato_count".to_string(), fastnbt::Value::Byte(10));
+
+        #[derive(serde::Serialize)]
+        struct Root {
+            i: Vec<Stack>,
+        }
+        #[derive(serde::Serialize)]
+        struct Stack {
+            #[serde(rename = "Count")]
+            count: i8,
+            tag: Tag,
+        }
+        #[derive(serde::Serialize)]
+        struct Tag {
+            #[serde(rename = "ExtraAttributes")]
+            extra_attributes: HashMap<String, fastnbt::Value>,
+            display: Display,
+        }
+        #[derive(serde::Serialize)]
+        struct Display {
+            #[serde(rename = "Name")]
+            name: String,
+            #[serde(rename = "Lore")]
+            lore: Vec<String>,
+        }
+
+        let root = Root {
+            i: vec![Stack {
+                count: 1,
+                tag: Tag {
+                    extra_attributes,
+                    display: Display {
+                        name: "\u{a7}6Hyperion".to_string(),
+                        lore: vec!["\u{a7}6\u{a7}lLEGENDARY SWORD".to_string()],
+                    },
+                },
+            }],
+        };
+
+        let nbt_bytes = fastnbt::to_bytes(&root).expect("encode synthetic nbt");
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&nbt_bytes).expect("gzip synthetic nbt");
+        let gzipped = encoder.finish().expect("finish gzip");
+        let b64 = BASE64.encode(gzipped);
+
+        let identity = extract_item_identity(&b64);
+
+        assert_eq!(identity.item_id.as_deref(), Some("HYPERION"));
+        assert_eq!(identity.count, Some(1));
+        assert_eq!(identity.item_name.as_deref(), Some("Hyperion"));
+        assert_eq!(identity.tier.as_deref(), Some("LEGENDARY"));
+        assert!(identity
+            .attributes_json
+            .as_deref()
+            .unwrap_or_default()
+            .contains("HYPERION"));
+    }
+
+    #[test]
+    fn extract_item_identity_tolerates_garbage() {
+        let identity = extract_item_identity("not valid base64 nbt at all");
+        assert_eq!(identity.item_id, None);
+        assert_eq!(identity.count, None);
+    }
 }
