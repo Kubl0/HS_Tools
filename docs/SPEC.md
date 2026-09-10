@@ -413,6 +413,20 @@ the AI is instructed to mention it when data is older than 10 minutes.
 - [ ] Craft panel: ingredient tree, cost vs. market, profit margin
 - [ ] Palette: `craft <item>`, `bin <item>`
 
+**M2a implementation note:** `auction_sales`/`active_bins` need `item_id`, but
+neither `/skyblock/auctions` nor `/skyblock/auctions_ended` expose it as plain
+JSON — it only lives inside `item_bytes` (base64 + gzip + NBT,
+`tag.ExtraAttributes.id`). `auctions_ended` additionally omits `item_name`/
+`tier` entirely (the full `auctions` sweep gets those from plain JSON fields
+instead). To make `get_lowest_bin`/`get_sale_history`/`get_auction_stats`
+real per-item lookups, a narrow identity-only decode —
+`ingest::hypixel::extract_item_identity()` — was pulled forward out of M4b's
+scope: it extracts only `id`, stack `Count`, `display.Name`/lore-tier, and a
+raw uninterpreted dump of `ExtraAttributes` as `attributes_json`. It knows
+nothing about modifier percentages, reforges, or valuation. **M4b should
+build the full valuation engine and `nbt.rs` on top of this decode, not
+re-derive item identification from scratch.**
+
 **M2b — Recipes**
 - [ ] `get_recipe(item_id, depth)` — recipe tree from NEU-REPO, collapsible nodes, each node
       annotated with current cheapest acquisition cost
