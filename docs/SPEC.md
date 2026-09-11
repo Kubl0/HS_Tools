@@ -654,8 +654,17 @@ against forge outputs.
 - [x] `rank_forge_profits` — sorted by coins/hour, not raw margin. A 3m profit over 4 hours
       beats a 5m profit over 20. — ranked by `coins_per_hour_instant` (the conservative figure);
       recipes with unresolved economics sort last rather than being dropped.
-- [ ] Forge panel: ranked table, slot count input, "what should I start now" view
-- [ ] Palette: `forge`, `forge <item>`
+- [x] Forge panel: ranked table, slot count input, "what should I start now" view — slot count
+      persists to `meta` (debounced); the top-`slots` ranked rows are highlighted in the table
+      and surfaced as a compact "start now" strip above it.
+- [x] Palette: `forge`, `forge <item>`
+
+Live-verified via CDP after the M3 (wiki) merge, since no session had exercised this panel
+against the current tree since it was written: ranked table renders real data, setting forge
+slots to 4 correctly highlights the top 4 rows and shows the "start now" strip, and the palette's
+`forge divan` -> selecting "Divan's Drill" expands that row in the panel with its recipe. No
+regressions found; this is a live-behavior spot-check, not a re-run of the cross-checks already
+documented above.
 
 ### M3 — Wiki
 - [x] MediaWiki client for both wikis, 7-day HTML cache

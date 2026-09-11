@@ -52,6 +52,13 @@ export const api = {
   getRecipeUses: (itemId: string) => unwrap(commands.getRecipeUses(itemId)),
   searchRecipeItems: (query: string, limit: number) =>
     unwrap(commands.searchRecipeItems(query, limit)),
+  setQuickForgeLevel: (level: number) => unwrap(commands.setQuickForgeLevel(level)),
+  setForgeSlotCount: (count: number) => unwrap(commands.setForgeSlotCount(count)),
+  listForgeRecipes: () => unwrap(commands.listForgeRecipes()),
+  getForgeProfit: (recipeId: string, quickForgeLevel: number) =>
+    unwrap(commands.getForgeProfit(recipeId, quickForgeLevel)),
+  rankForgeProfits: (quickForgeLevel: number, minMargin: number | null) =>
+    unwrap(commands.rankForgeProfits(quickForgeLevel, minMargin)),
   searchWiki: (query: string, limit: number) =>
     unwrap(commands.searchWiki(query, limit)),
   getWikiArticle: (source: string, title: string) =>

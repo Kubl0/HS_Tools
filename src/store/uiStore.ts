@@ -11,6 +11,10 @@ interface UiState {
   /** Set by the `recipe <item>` / `uses <item>` palette commands. */
   recipeNavTarget: RecipeNavTarget | null;
   setRecipeNavTarget: (target: RecipeNavTarget | null) => void;
+  /** Set by the `forge <item>` palette command; the Forge panel scrolls to
+   * and highlights it. `forge` with no item just opens the panel. */
+  forgeNavTarget: string | null;
+  setForgeNavTarget: (recipeId: string | null) => void;
   /** Set by the `wiki <query>` palette command when the user picks a
    * search hit; the Wiki panel pushes it onto its own back/forward stack. */
   wikiNavTarget: WikiNavTarget | null;
@@ -36,6 +40,8 @@ export const useUiStore = create<UiState>((set) => ({
   setSelectedBazaarProductId: (productId) => set({ selectedBazaarProductId: productId }),
   recipeNavTarget: null,
   setRecipeNavTarget: (target) => set({ recipeNavTarget: target }),
+  forgeNavTarget: null,
+  setForgeNavTarget: (recipeId) => set({ forgeNavTarget: recipeId }),
   wikiNavTarget: null,
   setWikiNavTarget: (target) => set({ wikiNavTarget: target }),
 }));

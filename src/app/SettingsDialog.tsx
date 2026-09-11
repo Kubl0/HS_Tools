@@ -31,10 +31,12 @@ export function SettingsDialog() {
   const [hypixelKey, setHypixelKey] = useState("");
   const [coflnetToken, setCoflnetToken] = useState("");
   const [defaultIgn, setDefaultIgn] = useState("");
+  const [quickForgeLevel, setQuickForgeLevel] = useState("");
 
   useEffect(() => {
     if (status.data) {
       setDefaultIgn(status.data.default_ign ?? "");
+      setQuickForgeLevel(status.data.quick_forge_level ? String(status.data.quick_forge_level) : "");
     }
   }, [status.data]);
 
@@ -70,6 +72,11 @@ export function SettingsDialog() {
 
   const saveDefaultIgn = useMutation({
     mutationFn: () => api.setDefaultIgn(defaultIgn),
+    onSuccess: invalidateStatus,
+  });
+
+  const saveQuickForgeLevel = useMutation({
+    mutationFn: () => api.setQuickForgeLevel(Number(quickForgeLevel) || 0),
     onSuccess: invalidateStatus,
   });
 
@@ -196,6 +203,42 @@ export function SettingsDialog() {
             {saveDefaultIgn.isError && (
               <span className="text-xs text-destructive">
                 {(saveDefaultIgn.error as Error).message}
+              </span>
+            )}
+          </div>
+
+          <Separator />
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="quick-forge-level">Quick Forge perk level</Label>
+            <p className="text-xs text-muted-foreground">
+              Your Heart of the Mountain Quick Forge level (0 if you haven't taken the perk).
+              Used to compute forge durations in the Forge panel.
+            </p>
+            <div className="flex gap-2">
+              <Input
+                id="quick-forge-level"
+                type="number"
+                min={0}
+                max={21}
+                placeholder="0"
+                value={quickForgeLevel}
+                onChange={(e) => {
+                  setQuickForgeLevel(e.target.value);
+                  saveQuickForgeLevel.reset();
+                }}
+              />
+              <Button
+                size="sm"
+                disabled={saveQuickForgeLevel.isPending}
+                onClick={() => saveQuickForgeLevel.mutate()}
+              >
+                {saveQuickForgeLevel.isPending ? "Saving..." : "Save"}
+              </Button>
+            </div>
+            {saveQuickForgeLevel.isError && (
+              <span className="text-xs text-destructive">
+                {(saveQuickForgeLevel.error as Error).message}
               </span>
             )}
           </div>

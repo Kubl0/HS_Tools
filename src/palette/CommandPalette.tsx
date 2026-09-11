@@ -16,13 +16,15 @@ import { useUiStore } from "@/store/uiStore";
 const BAZAAR_PREFIX = /^bz(?:\s+(.*))?$/i;
 const RECIPE_PREFIX = /^recipe(?:\s+(.*))?$/i;
 const USES_PREFIX = /^uses(?:\s+(.*))?$/i;
+const FORGE_PREFIX = /^forge(?:\s+(.*))?$/i;
 const WIKI_PREFIX = /^wiki(?:\s+(.*))?$/i;
 const BAZAAR_PALETTE_LIMIT = 20;
 const RECIPE_PALETTE_LIMIT = 20;
+const FORGE_PALETTE_LIMIT = 20;
 const WIKI_PALETTE_LIMIT = 10;
-// Unlike bazaar/recipe, a wiki search is a live request to an external site
-// rather than a local DB lookup -- debounce it so typing doesn't fire a
-// request per keystroke.
+// Unlike bazaar/recipe/forge, a wiki search is a live request to an
+// external site rather than a local DB lookup -- debounce it so typing
+// doesn't fire a request per keystroke.
 const WIKI_DEBOUNCE_MS = 250;
 
 export function CommandPalette() {
@@ -32,6 +34,7 @@ export function CommandPalette() {
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
   const setSelectedBazaarProductId = useUiStore((s) => s.setSelectedBazaarProductId);
   const setRecipeNavTarget = useUiStore((s) => s.setRecipeNavTarget);
+  const setForgeNavTarget = useUiStore((s) => s.setForgeNavTarget);
   const setWikiNavTarget = useUiStore((s) => s.setWikiNavTarget);
 
   const bazaarQuery = search.match(BAZAAR_PREFIX)?.[1] ?? null;
@@ -43,6 +46,9 @@ export function CommandPalette() {
   const inUsesMode = usesQuery !== null;
   const recipeItemQuery = recipeQuery ?? usesQuery;
 
+  const forgeQuery = search.match(FORGE_PREFIX)?.[1] ?? null;
+  const inForgeMode = forgeQuery !== null;
+
   const wikiQuery = search.match(WIKI_PREFIX)?.[1] ?? null;
   const inWikiMode = wikiQuery !== null;
   const [debouncedWikiQuery, setDebouncedWikiQuery] = useState<string | null>(null);
@@ -51,7 +57,7 @@ export function CommandPalette() {
     return () => clearTimeout(timeout);
   }, [wikiQuery]);
 
-  const inSpecialMode = inBazaarMode || inRecipeMode || inUsesMode || inWikiMode;
+  const inSpecialMode = inBazaarMode || inRecipeMode || inUsesMode || inForgeMode || inWikiMode;
 
   const { data: bazaarResults } = useQuery({
     queryKey: ["palette-bazaar-search", bazaarQuery],
@@ -64,6 +70,20 @@ export function CommandPalette() {
     queryFn: () => api.searchRecipeItems(recipeItemQuery ?? "", RECIPE_PALETTE_LIMIT),
     enabled: inRecipeMode || inUsesMode,
   });
+
+  // Forge recipes are a small, mostly-static list (~120 rows) -- one cached
+  // fetch, filtered client-side, rather than a dedicated backend search
+  // command for what's a light substring match.
+  const { data: forgeRecipes } = useQuery({
+    queryKey: ["forge-recipes"],
+    queryFn: api.listForgeRecipes,
+    enabled: inForgeMode,
+    staleTime: 5 * 60_000,
+  });
+
+  const forgeResults = (forgeRecipes ?? [])
+    .filter((r) => r.output_name.toLowerCase().includes((forgeQuery ?? "").toLowerCase()))
+    .slice(0, FORGE_PALETTE_LIMIT);
 
   const { data: wikiResults } = useQuery({
     queryKey: ["palette-wiki-search", debouncedWikiQuery],
@@ -95,7 +115,7 @@ export function CommandPalette() {
     <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen}>
       <Command shouldFilter={!inSpecialMode}>
         <CommandInput
-          placeholder="Type a command, 'bz <item>', 'recipe <item>', 'uses <item>', or 'wiki <query>'..."
+          placeholder="Type a command, 'bz <item>', 'recipe <item>', 'uses <item>', 'forge <item>', or 'wiki <query>'..."
           value={search}
           onValueChange={setSearch}
         />
@@ -135,6 +155,19 @@ export function CommandPalette() {
                   }
                 >
                   <span>{r.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {inForgeMode && (
+            <CommandGroup heading="Forge">
+              {forgeResults.map((r) => (
+                <CommandItem
+                  key={r.id}
+                  value={r.id}
+                  onSelect={() => runCommand(() => setForgeNavTarget(r.id))}
+                >
+                  <span>{r.output_name}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
