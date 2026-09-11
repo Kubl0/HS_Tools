@@ -25,8 +25,8 @@ export function WikiArticleView({ source, title, onNavigate }: WikiArticleViewPr
   });
 
   const sanitizedHtml = useMemo(
-    () => (article ? prepareArticleHtml(article.html) : ""),
-    [article],
+    () => (article ? prepareArticleHtml(article.html, source) : ""),
+    [article, source],
   );
 
   function handleClick(e: React.MouseEvent<HTMLDivElement>) {
