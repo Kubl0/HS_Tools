@@ -199,6 +199,112 @@ for the underlying mutation dataset. The site is ad-supported.
 in July 2026. Minor, but a hint that not everything on the site is actively maintained —
 sanity-check mutation data against the game before acting on large investments.
 
+### 3.6 Item icons
+
+Three tiers, tried in this order, each falling through to the next — all resolved by
+`ingest::icons` after NEU-REPO sync, **never polled, never fetched on the UI's behalf** (see
+§0 rule 2):
+
+1. **Custom-textured items** (pets, hats, reforge stones, ...): identified by a `SkullOwner`
+   player-head texture embedded in the item's `nbttag` SNBT blob. The referenced skin PNG is
+   fetched **once** from `https://textures.minecraft.net/texture/<hash>`, cropped to the 8x8
+   face (+ hat-layer overlay), and cached — the full skin is never stored. No documented rate
+   limit; poll at ~3 req/s regardless, and only for items missing from the cache.
+2. **Hypixel's own SkyBlock resource pack** (the one the server pushes on join): covers
+   ~1000 items with their actual in-game look, closer to correct than the vanilla fallback for
+   anything reskinned via `CustomModelData`/modern item-model components. Read from the
+   *user's own* cached copy, identified by matching `pack.mcmeta`'s `description` field against
+   known Hypixel naming (confirmed against two real snapshots — see the coverage note below).
+   Auto-discovered (`find_hypixel_pack`), checking in order:
+   - The standard vanilla `.minecraft/server-resource-packs/<sha1>` (no `.zip` extension —
+     confirmed empirically, see the §9 gotcha). **Still unconfirmed populated on real
+     hardware** — this is Mojang's documented convention, not something seen working end to
+     end here.
+   - Lunar Client's per-profile download cache,
+     `~/.lunarclient/profiles/<profile>/downloads/<id>/<sha1>` — **confirmed working against a
+     real install**: `downloads/log.json` (an NDJSON audit log of every download, with `url`,
+     `hash`, and `id`) is checked first for the most recent line whose `url` mentions
+     `resourcepacks.hypixel.net`, falling back to opening every cached file as a zip if the log
+     is missing or has no match. Untested on macOS/Linux Lunar installs, and untested against
+     any other launcher (Prism, MultiMC, CurseForge, ...).
+   Resolved by walking the pack's item-definition (`assets/hypixel_skyblock/items/item/**/*.json`)
+   → model (`.../models/**/*.json`) → texture (`.../textures/**/*.png`) chain via
+   `resolve_model_refs`, which implements the exact algorithm in `docs/ICON_PIPELINE.md` §3 and
+   **never reads a model's `parent` field** — only `textures.layer0` (or, for a `composite`
+   node, every layer's `layer0`, blended together in order). Branching nodes each pick one
+   fixed, deterministic case rather than live render state: `select` checks
+   `property == "minecraft:display_context"` before scanning `cases` for a `"gui"` entry (the
+   static inventory-icon context), falling back to `fallback` if none matches; `condition`
+   always takes `on_false` (every real condition property in the pack — `selected`,
+   `using_item`, a bow's `cast` state, `keybind_down` — is false for an item sitting in an
+   inventory slot); `range_dispatch` takes `fallback` if present, else the entry with the
+   *smallest* threshold (never just the first array element); `composite` resolves and
+   composites **every** layer in `models`, not only the first. See `resolve_model_refs`'s doc
+   comment for the full branch table and for its read-only cross-check against an independent
+   third-party renderer (SkyCryptWebsite's, AGPLv3/unlicensed — never copied or ported, used
+   only to confirm this algorithm agrees with real simulated render-context evaluation for
+   every branch actually present in the pack, and that `parent` is never used for icon
+   selection there either). Re-discovered fresh once per NEU-REPO sync (startup, then
+   daily) rather than cached across runs — cheap, since the pack is confirmed stable
+   session-to-session (two real copies 3 days apart differed by exactly one new item,
+   otherwise byte-identical), and it's what makes this "poll on an interval" without any
+   separate scheduling mechanism.
+   **Coverage measured against real data** (8818 NEU-REPO items, a real pack snapshot, a real
+   vanilla jar; skull-tier items excluded since this tier never reaches them): of the 4087
+   non-skull items, 16 newly resolve that the vanilla jar can't, and 820 resolve via *both* —
+   for those, the pack now wins, replacing a generic/mismatched vanilla icon with the item's
+   actual SkyBlock texture. Worth the complexity. That 836 total held exactly after clearing and
+   re-running the backfill against the current `resolve_model_refs` — no regression.
+   **On whether the rewrite changed any live item's actual output: not established, and this
+   doc previously overclaimed it.** 106 of the pack's item entries have a model that branches
+   at all (`select`/`condition`/`range_dispatch`/`composite` — a structural count from
+   `docs/ICON_PIPELINE.md`'s own measurement, not a count of items whose resolved texture
+   changed). Byte-for-byte, against the real pack, for the three real production items used as
+   this algorithm's canonical branch examples (`GREAT_SPOOK_STAFF` — select,
+   `BINGO_LAVA_ROD` — condition, `ATOMSPLIT_KATANA` — range_dispatch): the icon cached before
+   this fix's own verification pass, and the one freshly produced by the current code after
+   clearing and re-backfilling, are identical — and both are an exact byte match for the
+   *correct* texture (confirmed by also reading the *incorrect* alternative straight out of the
+   pack and confirming it's a different file). All three were already right going into this
+   check. There is no surviving pre-rewrite build to diff against (never committed, no git
+   history), so it's not possible to confirm the rewrite changed real output for *any* live
+   item, as opposed to only changing behavior for hypothetical shapes covered by synthetic unit
+   tests. Treat "this fixes real icons, not just synthetic test cases" as unconfirmed, not
+   false — `resolve_model_refs` is still independently correct against real pack ground truth
+   (see the byte-match above and the SkyCrypt-Backend-Renderer cross-check), it just hasn't been
+   shown to have changed anything a user would have seen with the old code.
+   **A fourth branch type, `composite`, currently has zero reachable live items at all** — not
+   a resolver bug, a separate item-id mismatch: the pack's item-definition files are indexed by
+   filename stem (e.g. `titanium_drill_dr_x555`), but NEU-REPO's internal id for that item is
+   `TITANIUM_DRILL_3` — an unrelated internal id with no naming relationship to the pack's own
+   name, and the lookup (`resolve_hypixel_pack_texture_paths`) is a direct
+   `item_id.to_lowercase()` match with no alias table. A from-scratch scan of every id present
+   in both the real `items` table and the real pack (846 overlapping ids) found **zero** whose
+   model chain reaches a `composite` node — so today, no real SkyBlock item benefits from that
+   branch, regardless of how correct its handling is. Composite handling is still verified
+   correct against real pack assets: manually resolving and alpha-compositing
+   `titanium_drill_dr_x555`'s two real layers (head + handle, by the pack's own name, bypassing
+   the id mismatch) produces a coherent combined drill icon, matching what the code's
+   `resolve_hypixel_pack_png` does. See the new §9 gotcha on this id-mapping gap.
+   **Known gap, not yet solved:** the backfill only ever visits items with no `item_icons` row
+   yet (see `queries::items_missing_icons`). An item already resolved via the vanilla tier
+   before the pack was found (or before the pack added coverage for it) stays on that vanilla
+   icon forever — there's no mechanism that revisits an already-`ready` row when a *better*
+   source later becomes available. Solving this would mean tracking which pack version/hash
+   resolved each row and re-checking rows whose stored version is stale; not built.
+3. **Vanilla items** (`itemid` like `"minecraft:redstone"`): the texture is extracted from the
+   *user's own* Minecraft client jar (`assets/minecraft/textures/item/<name>.png`, falling back
+   to `.../block/<name>.png`), found via the default per-OS install location. Nothing
+   Mojang-derived is bundled in this repo or fetched from a third party — it only ever reads
+   assets the user already holds a license to. No local install found → vanilla icons stay
+   unavailable; there's no bundled fallback sprite set (see §10 #11).
+
+Every outcome — including "no icon available" — is recorded in `item_icons` so a later sync
+never re-attempts a permanently-unresolvable item. Known gap: neither the pack nor the vanilla
+jar can reproduce *dynamic* model state (a bow mid-draw, an animated drill head) — both
+resolve to one representative variant, not the exact live state. A smaller residual gap:
+~750 non-skull items resolve via neither tier and just show no icon.
+
 ---
 
 ## 4. Database schema (starting point)
@@ -207,6 +313,14 @@ sanity-check mutation data against the game before acting on large investments.
 -- items (from NEU-REPO)
 items(id TEXT PK, name TEXT, tier TEXT, category TEXT,
       npc_sell REAL, recipe_json TEXT, raw_json TEXT, updated_at INTEGER);
+
+-- icon cache index (§3.6). icon_path is an absolute filesystem path under
+-- <app_data_dir>/icons/, NULL when status = 'unavailable'. The files
+-- themselves live on disk, not as DB blobs, so they can be served straight
+-- to the frontend via Tauri's asset protocol (convertFileSrc) with no IPC
+-- round-trip for the bytes.
+item_icons(item_id TEXT PK, status TEXT, source TEXT,
+      icon_path TEXT, fetched_at INTEGER);
 
 -- bazaar snapshots, one row per product per poll
 bazaar_snapshots(product_id TEXT, ts INTEGER,
@@ -592,6 +706,53 @@ reasoning. Total networth is deferred to M6 and is optional.
   to answer mutation questions from memory. Add a `list_external_tools` tool returning
   names + descriptions so it can redirect instead of hallucinating.
 - **Do not fetch on render.** If a panel triggers a network call on mount, that is a bug.
+- **Vanilla resource-pack cache location is still unconfirmed, same risk class as the "most
+  recently modified jar" heuristic.** `.minecraft/server-resource-packs/` is the standard,
+  long-stable Mojang convention and is what `ingest::icons::find_hypixel_pack_in_vanilla_dir`
+  checks first, but it has never been seen populated on the development machine — the real
+  confirmed location on that machine is Lunar Client's own cache instead (see below). Treat the
+  vanilla path as a working assumption, not a confirmed fact, until verified on a machine that
+  actually has it. Files under either location are named by bare SHA1 hash with **no `.zip`
+  extension**; discovery must try opening every candidate as a zip regardless of name, never
+  glob by extension.
+- **Lunar Client stores its own data directly under the user's home directory on every OS**
+  (`~/.lunarclient`), not an OS-specific app-data location the way vanilla Minecraft does — and
+  a server-pushed resource pack lands under a per-profile
+  `~/.lunarclient/profiles/<profile>/downloads/<random-id>/<sha1>`, tracked in that same
+  `downloads/` folder's `log.json` (NDJSON, one download event per line: `url`, `hash`, `id`).
+  Confirmed against a real install; unconfirmed on macOS/Linux Lunar installs, and Lunar's own
+  content-addressed `shared/assets` store (a *different* cache, the Mojang launcher-asset
+  format) does **not** hold resource packs — only launcher chrome (icons, panoramas). Don't
+  confuse the two stores.
+- **The item-model "parent-field trap."** Modern Minecraft item-model JSON often carries both a
+  `parent` field (a fallback/inheritance reference, typically to a generic template like
+  `minecraft:item/generated`) and the real per-item texture under `textures.layer0` reached only
+  through a branching node (`select`/`condition`/`range_dispatch`/`composite`). A resolver that
+  reads `parent` when it fails to fully resolve a branch — instead of treating "the branch didn't
+  resolve" as a hard miss — will silently render the generic template icon and report success. It
+  looks like a working icon in a quick check; it's wrong for every item whose real texture lives
+  behind a branch the resolver didn't handle. `resolve_model_refs` never reads `parent` at all,
+  by design (§3.6) — this is the failure mode that guardrail exists to prevent, not a described
+  symptom that was ever observed live in this codebase's shipped icons (its pre-rewrite branch
+  handling had other bugs — wrong case/layer selection — but never fell back to `parent`).
+- **A branch-selection bug and a stale-cache bug look identical in the UI and are not the same
+  fix.** An icon that's visibly wrong in the running app can be wrong because the *resolver*
+  picked the wrong texture (fixed by correcting `resolve_model_refs`, §3.6) or because that row
+  was resolved and cached via a *worse* tier before a better one existed or was found, and
+  `item_icons` never revisits an already-`ready` row (§3.6's documented known gap). Diagnose
+  which one you're looking at — `item_icons.source` for the affected row — before assuming a
+  resolver change will fix a symptom that's actually a stale-cache row needing a manual
+  re-backfill.
+- **The Hypixel-pack tier's item lookup is a bare `item_id.to_lowercase()` match against the
+  pack's own filename stems, with no alias table.** This silently fails for any item whose
+  NEU-REPO id has no naming relationship to the pack's own name for it — confirmed on a real
+  example: NEU-REPO's `TITANIUM_DRILL_3` ("Titanium Drill DR-X555") never matches the pack's
+  `titanium_drill_dr_x555.json`, so this item can never resolve via tier 2 no matter how correct
+  `resolve_model_refs` is, and silently falls to vanilla/unavailable instead. Not yet measured
+  how many items this affects beyond the one found by inspection — same problem class as the
+  existing "Item ID mismatches" gotcha above, just for the pack index rather than bazaar/auction
+  ids. A fix would need a manual alias table (or matching on some property inside the item's own
+  NEU-REPO JSON instead of its id), not built.
 
 ---
 
@@ -605,6 +766,10 @@ Settled:
 | 2 | Rust pollers vs. Node sidecar | **Rust** |
 | 3 | Raw bazaar snapshot retention | **7 days**, then roll to candles and prune |
 | 4 | Valuation approach | **Per-item in Rust; total networth optional via sidecar** |
+| 10 | Item icon cache storage | **Files on disk** (`<app_data_dir>/icons/`) + a small SQLite index (`item_icons`), not BLOBs — lets the frontend read them via Tauri's asset protocol with no IPC round-trip for bytes |
+| 11 | Vanilla item icon source | **Extract from the user's own local Minecraft install** (client jar in the default per-OS location); no bundled Mojang-derived sprite set, no third-party CDN — avoids any redistribution question. No install found → vanilla icons stay unavailable |
+| 14 | Is a Hypixel-pack icon tier worth the complexity? | **Yes, confirmed by measurement** — 836 of 4087 non-skull items improve (16 net-new, 820 upgraded from a mismatched vanilla icon to the real one), against real NEU-REPO data, a real pack snapshot, and a real vanilla jar. See §3.6 |
+| 13 | Hypixel-pack auto-discovery on a real machine | **Wired**, `find_hypixel_pack`: vanilla `server-resource-packs` first (unconfirmed populated, see §9), then Lunar Client's per-profile `downloads/` cache (confirmed against a real install via its `log.json` audit log). Re-discovered fresh every NEU-REPO sync — no separate polling mechanism needed. Known gap: an item already resolved via a worse tier before the pack was found is never revisited — see §3.6 |
 
 Still open, defaults apply until you say otherwise:
 
@@ -615,6 +780,8 @@ Still open, defaults apply until you say otherwise:
 | 7 | Multi-account tracking in v1? | **Tracking yes, alerts single-account** |
 | 8 | Ship as installer or run from source? | **Run from source until M4** |
 | 9 | Project name | `sbc` placeholder |
+| 12 | Custom Minecraft install path (not auto-detected) | **Not yet settable** — no settings field exists; a non-default install location means vanilla icons stay unavailable until this is added |
+| 15 | Unified "asset sources" settings (manual jar path + manual pack path) | **Not yet built** — a manual override matters most as a fallback for a machine `find_hypixel_pack`/`find_minecraft_jar` can't auto-locate (e.g. an unsupported launcher); worth adding now that auto-discovery (#13) is live and its blind spots are known |
 
 ---
 

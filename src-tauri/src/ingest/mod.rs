@@ -1,4 +1,5 @@
 pub mod hypixel;
+pub mod icons;
 pub mod neu_repo;
 pub mod rollup;
 
@@ -10,7 +11,9 @@ use governor::state::{InMemoryState, NotKeyed};
 use governor::{Quota, RateLimiter};
 use tauri::AppHandle;
 
-const USER_AGENT: &str = "sbc/0.1 (+github.com/Kubl0/HS_Tools)";
+/// Shared across every outbound request this app makes, not just Hypixel's
+/// — `icons.rs`'s `textures.minecraft.net` fetches reuse this too.
+pub(crate) const USER_AGENT: &str = "sbc/0.1 (+github.com/Kubl0/HS_Tools)";
 
 pub type HypixelRateLimiter = RateLimiter<NotKeyed, InMemoryState, DefaultClock>;
 

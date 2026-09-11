@@ -60,6 +60,56 @@ pub fn upsert_items(conn: &mut Connection, rows: &[ItemRow]) -> rusqlite::Result
     tx.commit()
 }
 
+// --- item icons (ingest::icons) -------------------------------------------
+
+/// `(id, raw_json)` for every item with no `item_icons` row yet — the
+/// backfill queue. Once an item gets any row (even `status = 'unavailable'`),
+/// it's never re-attempted; a fresh NEU-REPO item shows up here naturally
+/// since it won't have a row.
+pub fn items_missing_icons(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT i.id, i.raw_json FROM items i
+         LEFT JOIN item_icons ic ON ic.item_id = i.id
+         WHERE ic.item_id IS NULL",
+    )?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect();
+    rows
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn upsert_item_icon(
+    conn: &Connection,
+    item_id: &str,
+    status: &str,
+    source: Option<&str>,
+    icon_path: Option<&str>,
+    fetched_at: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO item_icons (item_id, status, source, icon_path, fetched_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(item_id) DO UPDATE SET
+            status = excluded.status, source = excluded.source,
+            icon_path = excluded.icon_path, fetched_at = excluded.fetched_at",
+        params![item_id, status, source, icon_path, fetched_at],
+    )?;
+    Ok(())
+}
+
+/// `None` both when there's no row yet and when the item is known to have
+/// no icon (`status = 'unavailable'`) — callers don't need to tell those
+/// apart, both mean "nothing to display."
+pub fn get_item_icon_path(conn: &Connection, item_id: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT icon_path FROM item_icons WHERE item_id = ?1 AND status = 'ready'",
+        params![item_id],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
 // --- bazaar snapshots ---------------------------------------------------
 
 #[derive(Debug, Clone)]

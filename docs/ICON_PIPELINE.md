@@ -1,0 +1,170 @@
+# Item icon resolution — corrected spec
+
+Derived from direct analysis of the real Hypixel SkyBlock pack
+(`pack.mcmeta`: `{"description":"Hypixel SkyBlock","pack_format":84}`), not inferred.
+
+**This supersedes the current `resolve_model_ref` implementation and the earlier
+suggestion to use a 3D renderer (`minecraft-render`). Neither is needed.**
+
+---
+
+## 1. The bug being fixed
+
+`models/.../helianthus.json`:
+
+```json
+{"parent":"item/paper","textures":{"layer0":"hypixel_skyblock:item/island_relevant/garden/helianthus"}}
+```
+
+**636 of 1278 models in the pack have `parent: "item/paper"`.** Hypixel uses paper as a
+base item and overrides the appearance via `layer0`. The `parent` field defines 3D
+display transforms for holding the item — it has nothing to do with the inventory icon.
+
+Any resolution path that follows `parent`, or that uses NEU-REPO's `material` field
+(commonly `PAPER`) to pick a vanilla texture, returns vanilla `paper.png` for ~50% of
+the pack. Rendered at 16×16 upscaled, that is a white/cream diamond — identical for every
+affected item. This is the reported symptom.
+
+**Rule: the icon is `textures.layer0`. Never `parent`. Never NEU `material` when a pack
+texture exists.**
+
+---
+
+## 2. Pack facts (measured, not assumed)
+
+| Property | Value |
+|---|---|
+| `items/*.json` entries | 1092 |
+| `models/*.json` entries | 1278 |
+| `textures/**/*.png` | 1305 |
+| Models with `textures.layer0` (flat sprite) | **1271 (99.5%)** |
+| Models with `elements` and no `layer0` (true 3D) | **7** |
+| Item entries of type `minecraft:model` (trivial) | 985 (90%) |
+| Item entries needing branch resolution | 106 (10%) |
+| Texture format | 16×16 RGBA PNG |
+| Basename collisions across categories | 5 (all opal gem tiers) |
+
+**Implication: no rendering engine is required.** Every icon except 7 items is a PNG
+already present in the pack. Do not add three.js, `minecraft-render`, headless Minecraft,
+or any renderer.
+
+---
+
+## 3. Resolution algorithm
+
+Type strings appear both bare (`condition`) and namespaced (`minecraft:condition`).
+Normalize by stripping a leading `minecraft:` before matching.
+
+```
+resolve_item(item_id) -> Option<PathBuf>:
+    entry = items index lookup (see §4)
+    model_ref = resolve_node(entry.model)
+    model = load models/<model_ref>.json
+    layer0 = model.textures.layer0          // if absent -> None, fall through to next tier
+    return texture path for layer0
+
+resolve_node(node) -> model_ref:
+    match normalized node.type:
+
+      "model"          => node.model
+
+      "select"         => if node.property == "minecraft:display_context":
+                              pick the case whose `when` array contains "gui"
+                              // this IS the inventory icon by definition
+                          else:
+                              node.fallback
+                          // fallback is the in-hand variant — never the icon
+
+      "condition"      => resolve_node(node.on_false)
+                          // resting state: rod not cast, bow not pulling, item not selected
+
+      "range_dispatch" => resolve_node(node.fallback) if present
+                          else lowest-threshold entry
+                          // entries are ability/pull/cooldown states; fallback is at rest
+
+      "composite"      => resolve each entry in node.models[], alpha-composite the
+                          resulting PNGs in array order (11 items only — drills etc.)
+```
+
+Evidence for the `select` rule — this is declared in the pack data, not guessed:
+
+```json
+{"type":"minecraft:select","property":"minecraft:display_context",
+ "cases":[{"model":{...great_spook_staff},"when":["gui","ground","fixed","on_shelf"]}],
+ "fallback":{"model":{...great_spook_staff_in_hand}}}
+```
+
+### The 7 true-3D models
+
+`safari/model_critter_capsule{,_fail,_masterful}`, `decoration/statue/{frog,snake,fly,eagle}`
+have `elements` geometry and no `layer0`. Return `None` for these and let them fall
+through to the next tier. Do not add a renderer for 7 items.
+
+---
+
+## 4. Index construction and ID matching
+
+Build the index once at load, in memory:
+
+1. Walk `assets/hypixel_skyblock/items/**/*.json`. Key on the **file stem**, lowercased
+   (`helianthus.json` -> `helianthus`).
+2. Match NEU-REPO item ids by lowercasing (`HELIANTHUS` -> `helianthus`).
+3. Texture refs are namespaced: `hypixel_skyblock:item/foo/bar` maps to
+   `assets/hypixel_skyblock/textures/item/foo/bar.png`. A ref with no namespace
+   (`item/paper`) means the `minecraft` namespace — i.e. vanilla, not in this pack.
+4. Model refs resolve the same way against `assets/hypixel_skyblock/models/`.
+
+**Collisions:** only 5 stems collide across categories, all opal gem tiers
+(`fine_opal_gem` etc. appear under both `slayer/blaze/gemstones/` and
+`collections/gemstone/opal/`). Pick either deterministically; log the collision. Do not
+build category-aware matching for 5 items.
+
+**One malformed file:** `items/item/island_relevant/safari/safari_belt.json` has a string
+where an object is expected. Skip files that fail to parse; do not panic.
+
+---
+
+## 5. Tier order (unchanged in shape, corrected in behaviour)
+
+```
+1. skull CIT texture    (existing, working — 4731 items, do not touch)
+2. Hypixel pack layer0  (this spec)
+3. vanilla jar          (existing fallback)
+```
+
+Tier 2 must be **active**, not `Option<HypixelPack> = None`. The current inert state is
+why every affected item currently shows the tier-3 vanilla result.
+
+---
+
+## 6. Critical: do not reuse the skull image path
+
+The skull tier crops an 8×8 face region and composites the hat layer. Pack textures are
+already complete 16×16 item sprites. Passing them through the skull crop/composite path
+produces a garbled fragment. Pack textures need **no image processing at all** beyond
+optional nearest-neighbour upscaling for display — copy the PNG as-is.
+
+---
+
+## 7. Verification before calling this done
+
+1. **Unit**: resolve `helianthus` and `fermento` -> assert the resolved texture path ends
+   in `garden/helianthus.png` / `garden/fermento.png`, **not** anything paper-related.
+2. **Pixel assertion**: load the resolved Helianthus PNG, assert it is not predominantly
+   white/greyscale (guards against a paper regression). Helianthus is gold/brown
+   (~`(186,139,2)`), Fermento red/pink (~`(192,114,121)`).
+3. **Coverage**: report how many of the 4087 non-skull items now resolve via tier 2.
+   Expect roughly 1000+ (the pack has 1092 item entries), not the previous 836 "improved".
+4. **Branch coverage**: assert at least one item of each complex type resolves —
+   `great_spook_staff` (select), `bingo_lava_rod` (condition), `atomsplit_katana`
+   (range_dispatch), `titanium_drill_dr_x555` (composite), `broken_bow` (nested).
+5. **Visual**: open the Helianthus Chestplate recipe in the app and confirm real coloured
+   icons, no white diamonds.
+
+---
+
+## 8. Pack updates
+
+Two snapshots 3 days apart differed by exactly one new item (`anthill`); all other files
+byte-identical. The pack is stable between game updates. Re-check on the existing daily
+NEU-REPO sync cadence. Do not poll more often.

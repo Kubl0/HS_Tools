@@ -54,7 +54,12 @@ pub fn spawn_sync_loop(app: AppHandle) {
 }
 
 async fn sync_once(app: AppHandle) -> Result<(), NeuRepoError> {
-    tauri::async_runtime::spawn_blocking(move || sync_blocking(&app)).await?
+    let icons_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || sync_blocking(&app)).await??;
+    // Best-effort: a broken icon backfill shouldn't fail the whole sync, so
+    // errors are logged inside `backfill_icons` rather than propagated here.
+    super::icons::backfill_icons(icons_app).await;
+    Ok(())
 }
 
 fn sync_blocking(app: &AppHandle) -> Result<(), NeuRepoError> {

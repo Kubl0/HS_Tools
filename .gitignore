@@ -12,6 +12,14 @@ dist
 dist-ssr
 *.local
 
+# Reference-only local files, never committed: real Hypixel resource pack
+# snapshots used to verify src-tauri/src/ingest/icons.rs against ground
+# truth. Redistributing pack contents isn't ours to do — see that file's
+# module doc comment.
+/assets
+/.tmp-coverage
+/.tmp-fix*
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
