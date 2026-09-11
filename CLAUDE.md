@@ -60,6 +60,20 @@ is the short version for humans.
 - Work one milestone sub-section at a time from `docs/SPEC.md` §8. Do not jump ahead.
 - Tests: unit tests for valuation, craft cost, forge profit, and NBT decode against
   fixtures in `src-tauri/tests/fixtures/`. UI does not need test coverage yet.
+- **Live UI verification: drive the real app over Chrome DevTools Protocol, not ad-hoc Win32
+  input.** Launch with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` set
+  in the environment, then drive the page directly over CDP (`Runtime.evaluate` for state/DOM
+  queries, `Input.dispatchMouseEvent`/`Input.dispatchKeyEvent` for input, `Page.captureScreenshot`
+  for visual confirmation, `Network.*` events when you need to know what a request actually did,
+  not just guess from `img.complete`). This is the same mechanism the M2b CDP-screenshot
+  verification used. Synthetic Win32 `SendInput`/`mouse_event` against window coordinates does
+  **not** reliably land clicks or focus in a WebView2 child window — it was tried and abandoned
+  during M3 (see `docs/SPEC.md` §8 M3 notes) after several failed attempts before CDP was used
+  instead and worked immediately. Reach for CDP first, not last.
+- **`cargo test` may not work on this machine — check `docs/SPEC.md` §9 before trusting a green
+  test run, and before reporting anything as "tested" on that basis alone.** If that gotcha still
+  applies, fall back to `cargo build` + `cargo clippy --all-targets -- -D warnings` for Rust
+  correctness and live CDP-driven testing (above) for behavior.
 - When the spec is ambiguous or looks wrong, say so and ask — do not silently improvise a
   design decision. Settled decisions are in §10; the open ones are listed there too.
 - Commit per logical unit with a conventional-commit message. Do not bundle a milestone

@@ -635,6 +635,104 @@ from Alda — 5.0K coins").
 - [x] Wiki panel: search, article render, sanitize, in-panel link navigation, back/forward
 - [x] Palette: `wiki <query>`
 
+**M3 implementation notes:**
+- Article fetch is on-demand + cached (7-day TTL in `wiki_cache`), not a poller — the first
+  case of the M4a-style exception SPEC.md already anticipated (§8 M4a: "on-demand + TTL").
+  `services::wiki` calls `ingest::wiki` directly for this reason; `ingest::wiki` is still the
+  only code that touches the network.
+- `search_wiki` queries both wikis in parallel and round-robin interleaves the hits rather
+  than picking one wiki or concatenating — keeps a query that's strong on one wiki from
+  crowding the other out once truncated to `limit`. A stale cached article is served (with an
+  honest `data_age_seconds`) if a live re-fetch fails or the wiki reports the page missing,
+  rather than failing the panel over a transient outage.
+- `wiki_cache` also stores `source_date` (migration `0009_wiki_cache_source_date`, appended
+  rather than editing the already-applied `0008` — CLAUDE.md: migrations are append-only): the
+  article's own last-edit date on the wiki (`action=query&prop=revisions&rvprop=timestamp`,
+  fetched concurrently with the content), separate from `fetched_at`/`data_age_seconds` (when
+  *we* cached it). Mirrors `guides.source_date` vs `guides.ingested_at` (§4 M6) — CLAUDE.md
+  rule 4 requires provenance on non-deterministic content; missed on the first pass, added
+  after review. Rendered as an "edited Xd ago" badge next to the existing "cached Xd ago" one.
+  ISO-8601 parsing is hand-rolled (`ingest::wiki::parse_mediawiki_timestamp`, Howard Hinnant's
+  `days_from_civil`) rather than a new datetime-crate dependency, since MediaWiki only ever
+  emits one fixed timestamp shape here; tests are checked against real values pulled live from
+  both wikis, not just synthetic ones.
+- Sanitization is DOMPurify + a chrome-strip selector list (`sanitizeArticleHtml.ts`) run
+  before it. **Verified against real fetched articles from both wikis** (an Enchanting-article
+  sample from each): no ad-related class appears in either sample — Fandom's ads are injected
+  client-side by its page shell, entirely outside what `action=parse` ever returns, so the
+  ad-class matchers in the strip list are speculative defensive insurance, not something
+  observed. `.mw-editsection` and `.navbox`/`.navbox-styles` are real and confirmed present on
+  both wikis. `#catlinks`/Fandom page-chrome classes were checked for and never appear in
+  `prop=text` output, so were dropped from the list rather than left in as unverified cruft.
+  `.mw-collapsed` tables were suspected to need a force-expand fix (no `mediawiki.collapse` JS
+  loaded to toggle them) but turned out not to: the collapse is pure CSS-class-driven, and
+  since we never load MediaWiki's own stylesheet, collapsed content already renders fully
+  expanded by default — confirmed by finding zero inline `display:none` tied to any
+  `mw-collapsible` element in either real sample. No fix needed there.
+- Two real bugs found and fixed by testing against live wiki content (not caught by
+  type-checking or unit tests, since neither exercises real MediaWiki HTML):
+  1. **`extractInternalWikiTitle` only recognized `/wiki/<title>` paths.** Fandom does use
+     that path (213/213 internal hrefs sampled), but minecraft.wiki (wiki.gg-based) renders
+     internal links as `/w/<title>` exclusively (650/650 sampled, zero `/wiki/`) — every
+     internal link on that wiki fell through to "external" and opened the system browser
+     instead of navigating in-panel. Fixed by recognizing both prefixes
+     (`src/panels/wiki/wikiLinks.ts`).
+  2. **Most images on a Fandom article rendered blank**, for two stacked reasons, both fixed
+     in `sanitizeArticleHtml.ts`: (a) Fandom lazyloads via the lazysizes.js convention — `src`
+     is a 1x1 base64 placeholder GIF, the real URL sits in `data-src` (confirmed: 166/171
+     `<img>` on a real article), now promoted before sanitizing; (b) Fandom's image CDN
+     (`static.wikia.nocookie.net`) enforces Referer-based hotlink protection — confirmed live
+     via curl that the identical URL returns 200 with no Referer or one from fandom.com, and
+     404 with a Referer from our own app origin. Every `<img>` now gets
+     `referrerpolicy="no-referrer"`. Also added: root-relative image `src`/`data-src`
+     (minecraft.wiki emits `/images/...` with no host, confirmed live) are resolved against
+     the correct wiki's own origin, per source.
+- Internal-link rewriting and external-link handling are done via one click-delegation
+  handler in `WikiArticleView.tsx` (not per-anchor `onClick`, which DOMPurify would strip
+  anyway) — an internal wiki path navigates in-panel; anything else opens via
+  `@tauri-apps/plugin-opener`'s `openUrl`, which needed an explicit `opener:allow-open-url`
+  permission added to `capabilities/default.json` (only `opener:default` was granted before
+  this).
+- `bindings.ts` additions were hand-written first (no working `cargo test`, see below), then
+  verified byte-for-byte correct against a real regeneration once the app was actually run
+  (`cargo run` triggers the same debug-build export `run()` does) — including the later
+  `source_date` field addition, regenerated the same way.
+- Added the `export_bindings` test in `lib.rs` that a stale comment already referenced but
+  that didn't actually exist — `cargo test export_bindings` is meant to regenerate
+  `bindings.ts` without launching the GUI. **`cargo test` is genuinely broken in this dev
+  environment** (`STATUS_ENTRYPOINT_NOT_FOUND` launching the compiled test-harness .exe) —
+  confirmed via real, unsandboxed investigation, not a sandbox artifact: reproduces identically
+  in native PowerShell with the harness's sandbox explicitly disabled, reproduces from a fully
+  clean build (`cargo clean` first — rules out stale incremental state), and is *not*
+  machine-wide (a brand-new trivial `cargo new --lib` project's tests pass fine here). It also
+  predates M3 (pre-existing `services::forge::tests` fail identically). Ruled out as causes:
+  the `cdylib` crate-type (removing it doesn't fix it) and `tauri-build`'s `STATIC_VCRUNTIME`
+  static-CRT linker trick (its gating env var isn't set here). Not pinned to a single root
+  cause; the most concrete remaining lead is a toolchain mismatch — `link.exe` on this machine
+  resolves to VS2019 Build Tools 14.29.30133 while `rustc`/`cargo` are a bleeding-edge
+  2026-09-01 build (1.98.1, LLVM 22.1.8), an unusually old-linker/new-compiler pairing. `cargo
+  build`/`cargo run` (the real app) are unaffected either way. Worth updating Build Tools and
+  retrying `cargo test` in a normal terminal.
+- **Fully interactively verified against the real running app**, not just code review — driven
+  via Chrome DevTools Protocol (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`
+  at launch, the same mechanism the M2b CDP-screenshot verification used) rather than Win32
+  SendInput, which doesn't reliably land clicks/focus in a WebView2 child window. Confirmed
+  live, with real network data: search interleaves both wikis correctly with clean plain-text
+  snippets; an article opens, sanitizes, and renders with 0 of 171 (Fandom) / 0 of 83
+  (minecraft.wiki) images broken once loaded (verified both via `img.complete`/`naturalWidth`
+  and via captured `Network.responseReceived` events showing real 200s with the correct
+  suppressed referrer); clicking an internal link navigates in-panel on *both* wikis
+  (`/wiki/…` and `/w/…`) without leaving the app (`location.href` never changes); back and
+  forward each correctly restore the right article and the right button-disabled state; the
+  `edited Xd ago` provenance badge renders from the new `source_date` field; and the palette's
+  `wiki <query>` mode (opened via a real Ctrl+K key event, not a synthetic DOM event, which
+  doesn't reach the listener) returns interleaved debounced results and jumps the panel
+  straight to the selected article via `wikiNavTarget`, exactly like the existing
+  recipe/forge palette commands.
+- `formatAge` (`src/panels/bazaar/format.ts`, shared by every panel) gained a `d`-ago tier —
+  every prior caller's data was sub-day-old in practice; the 7-day wiki cache is the first
+  case that routinely needs it.
+
 **M3b — embedded external tools**
 - [ ] Generic `WebviewPanel` component: external URL in a Tauri webview, with back/forward,
       reload, and open-in-browser. Reusable for any community site.
@@ -857,6 +955,37 @@ reasoning. Total networth is deferred to M6 and is optional.
   existing "Item ID mismatches" gotcha above, just for the pack index rather than bazaar/auction
   ids. A fix would need a manual alias table (or matching on some property inside the item's own
   NEU-REPO JSON instead of its id), not built.
+- **`cargo test` does not run on this dev machine — do not treat green unit tests as proof of
+  anything here until this is fixed, and do not assume this note is stale without re-checking
+  it yourself.** The compiled test-harness binary fails to even launch:
+  `STATUS_ENTRYPOINT_NOT_FOUND` (0xC0000139), on every test in the crate, not just M3's.
+  Verified during M3 (docs/SPEC.md §8 M3 notes) via direct investigation, not assumed:
+  - Reproduces in real, unsandboxed PowerShell (harness sandbox explicitly disabled) — not a
+    sandbox/harness artifact.
+  - Reproduces from a fully clean build (`cargo clean` first) — not stale incremental state.
+  - Reproduces on pre-existing tests (`services::forge::tests`) that predate M3 — not caused by
+    the wiki work.
+  - Does **not** reproduce in a brand-new trivial `cargo new --lib` project on the same
+    machine — not a machine-wide Rust/Windows issue, something specific to this crate's build
+    graph on this toolchain.
+  - Ruled out as the cause: the `cdylib` crate-type (temporarily dropping it from `[lib]
+    crate-type` in Cargo.toml doesn't fix it) and `tauri-build`'s `STATIC_VCRUNTIME`
+    static-CRT-linking trick (its gating env var is unset in this environment, so that code
+    path never runs).
+  - Most concrete remaining lead, not yet confirmed as root cause: a linker/compiler version
+    mismatch. `link.exe` on this machine resolves to **VS2019 Build Tools 14.29.30133**
+    (`C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\...`), while `rustc`/
+    `cargo` are a **bleeding-edge 2026-09-01 build** (rustc 1.98.1, LLVM 22.1.8) — an unusually
+    old-linker/new-compiler pairing. Try updating Build Tools before digging further.
+  - `cargo build` and `cargo run` (the actual app) are unaffected — this is specific to the
+    `cargo test` harness binary shape.
+
+  **Until this is fixed, the only real verification methods on this machine are `cargo build` +
+  `cargo clippy --all-targets -- -D warnings` for Rust correctness, and live interactive testing
+  of the running app (see the CDP note below / CLAUDE.md) for behavior — not `cargo test`.** A
+  future session must not report a milestone "tested" on the strength of unit tests alone while
+  this gotcha still applies; re-run the exclusion checks above first if there's any doubt it's
+  been resolved.
 
 ---
 
