@@ -24,6 +24,8 @@ fn build_specta_builder() -> Builder<tauri::Wry> {
         commands::set_coflnet_token,
         commands::clear_coflnet_token,
         commands::set_default_ign,
+        commands::set_quick_forge_level,
+        commands::set_forge_slot_count,
         commands::get_panel_layout,
         commands::set_panel_layout,
         commands::get_recent_logs,
@@ -37,6 +39,9 @@ fn build_specta_builder() -> Builder<tauri::Wry> {
         commands::get_recipe_tree,
         commands::get_recipe_uses,
         commands::search_recipe_items,
+        commands::list_forge_recipes,
+        commands::get_forge_profit,
+        commands::rank_forge_profits,
         commands::search_wiki,
         commands::get_wiki_article,
     ])

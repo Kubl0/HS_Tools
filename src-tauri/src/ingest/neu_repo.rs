@@ -38,6 +38,8 @@ pub(crate) enum NeuRepoError {
     Git { args: String, stderr: String },
     #[error("background task panicked: {0}")]
     Join(#[from] tokio::task::JoinError),
+    #[error("forge recipe sync failed: {0}")]
+    Forge(#[from] super::forge::ForgeConfigError),
 }
 
 /// Clones NEU-REPO on first run, then re-parses on a daily check (`git
@@ -86,6 +88,7 @@ fn sync_blocking(app: &AppHandle) -> Result<(), NeuRepoError> {
     let mut conn = db.0.lock().expect("db mutex poisoned");
     queries::upsert_items(&mut conn, &items)?;
     queries::rebuild_recipes(&mut conn, &recipe_rows)?;
+    super::forge::sync(&mut conn)?;
 
     tracing::info!(
         count,

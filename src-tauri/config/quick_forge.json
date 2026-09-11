@@ -1,0 +1,12 @@
+{
+  "source": "https://hypixelskyblock.minecraft.wiki/wiki/Template:Heart_of_the_Mountain/List/Tier_3",
+  "verified_at": null,
+  "provisional": true,
+  "provisional_reason": "The wiki page itself is internally inconsistent: the perk's own description states a 10.5-30% range, but its per-level reward table caps at 20.5% at the max level (21). The page's printed formula would also reach 30% by level 20, contradicting that same table. See docs/FORGE_DATA.md. Do not treat these numbers as fact until confirmed in-game.",
+  "levels": [
+    { "min_level": 1, "max_level": 1, "reduction_pct": 10.5 },
+    { "min_level": 2, "max_level": 10, "reduction_pct": 15.0 },
+    { "min_level": 11, "max_level": 20, "reduction_pct": 20.0 },
+    { "min_level": 21, "max_level": 21, "reduction_pct": 20.5 }
+  ]
+}

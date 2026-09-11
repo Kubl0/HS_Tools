@@ -10,6 +10,8 @@ export const commands = {
 	setCoflnetToken: (token: string) => typedError<null, string>(__TAURI_INVOKE("set_coflnet_token", { token })),
 	clearCoflnetToken: () => typedError<null, string>(__TAURI_INVOKE("clear_coflnet_token")),
 	setDefaultIgn: (ign: string) => typedError<null, string>(__TAURI_INVOKE("set_default_ign", { ign })),
+	setQuickForgeLevel: (level: number) => typedError<null, string>(__TAURI_INVOKE("set_quick_forge_level", { level })),
+	setForgeSlotCount: (count: number) => typedError<null, string>(__TAURI_INVOKE("set_forge_slot_count", { count })),
 	getPanelLayout: () => typedError<{ [key in string]: number | null } | null, string>(__TAURI_INVOKE("get_panel_layout")),
 	setPanelLayout: (layout: { [key in string]: number | null }) => typedError<null, string>(__TAURI_INVOKE("set_panel_layout", { layout })),
 	getRecentLogs: (maxLines: number) => typedError<string[], string>(__TAURI_INVOKE("get_recent_logs", { maxLines })),
@@ -82,6 +84,49 @@ export const commands = {
 } | null, string>(__TAURI_INVOKE("get_recipe_tree", { itemId, depth })),
 	getRecipeUses: (itemId: string) => typedError<ItemSummary[], string>(__TAURI_INVOKE("get_recipe_uses", { itemId })),
 	searchRecipeItems: (query: string, limit: number) => typedError<ItemSummary[], string>(__TAURI_INVOKE("search_recipe_items", { query, limit })),
+	listForgeRecipes: () => typedError<ForgeRecipe[], string>(__TAURI_INVOKE("list_forge_recipes")),
+	getForgeProfit: (recipeId: string, quickForgeLevel: number) => typedError<{
+	recipe_id: string,
+	output_item: string,
+	output_name: string,
+	icon_path: string | null,
+	/**
+	 *  Sum of each ingredient's resolved cost (bazaar buy → BIN → sale
+	 *  median → NPC, via `craft::resolve_market_price`). `None` if any
+	 *  ingredient has no resolvable price — never a partial sum that quietly
+	 *  treats a missing ingredient as free.
+	 */
+	input_cost: number | null,
+	output_value_instant: number | null,
+	output_value_order: number | null,
+	margin_instant: number | null,
+	margin_order: number | null,
+	base_duration_secs: number | null,
+	/**
+	 *  `base_duration_secs` after the Quick Forge reduction for the level
+	 *  passed in.
+	 */
+	duration_secs: number | null,
+	quick_forge_reduction_pct: number | null,
+	/**
+	 *  The Quick Forge *percentage table itself* is provisional (the wiki
+	 *  page it comes from contradicts itself — see docs/FORGE_DATA.md), same
+	 *  meaning as `duration_verified` but for the reduction applied, not the
+	 *  base duration.
+	 */
+	quick_forge_provisional: boolean,
+	quick_forge_source: string,
+	coins_per_hour_instant: number | null,
+	coins_per_hour_order: number | null,
+	/**
+	 *  Whether `base_duration_secs` itself is wiki/game-verified — `false`
+	 *  means every coins_per_hour figure here rests on an unconfirmed
+	 *  number (docs/FORGE_DATA.md).
+	 */
+	duration_verified: boolean,
+	data_age_seconds: number | null,
+} | null, string>(__TAURI_INVOKE("get_forge_profit", { recipeId, quickForgeLevel })),
+	rankForgeProfits: (quickForgeLevel: number, minMargin: number | null) => typedError<ForgeProfit[], string>(__TAURI_INVOKE("rank_forge_profits", { quickForgeLevel, minMargin })),
 	searchWiki: (query: string, limit: number) => typedError<WikiHit[], string>(__TAURI_INVOKE("search_wiki", { query, limit })),
 	getWikiArticle: (source: string, title: string) => typedError<{
 	source: string,
@@ -160,6 +205,80 @@ export type CostSource = "bazaar" | "bin" |
  *  no priceable recipe route.
  */
 "unknown";
+
+export type ForgeIngredient = {
+	item_id: string,
+	name: string,
+	qty: number,
+	icon_path: string | null,
+};
+
+export type ForgeProfit = {
+	recipe_id: string,
+	output_item: string,
+	output_name: string,
+	icon_path: string | null,
+	/**
+	 *  Sum of each ingredient's resolved cost (bazaar buy → BIN → sale
+	 *  median → NPC, via `craft::resolve_market_price`). `None` if any
+	 *  ingredient has no resolvable price — never a partial sum that quietly
+	 *  treats a missing ingredient as free.
+	 */
+	input_cost: number | null,
+	output_value_instant: number | null,
+	output_value_order: number | null,
+	margin_instant: number | null,
+	margin_order: number | null,
+	base_duration_secs: number | null,
+	/**
+	 *  `base_duration_secs` after the Quick Forge reduction for the level
+	 *  passed in.
+	 */
+	duration_secs: number | null,
+	quick_forge_reduction_pct: number | null,
+	/**
+	 *  The Quick Forge *percentage table itself* is provisional (the wiki
+	 *  page it comes from contradicts itself — see docs/FORGE_DATA.md), same
+	 *  meaning as `duration_verified` but for the reduction applied, not the
+	 *  base duration.
+	 */
+	quick_forge_provisional: boolean,
+	quick_forge_source: string,
+	coins_per_hour_instant: number | null,
+	coins_per_hour_order: number | null,
+	/**
+	 *  Whether `base_duration_secs` itself is wiki/game-verified — `false`
+	 *  means every coins_per_hour figure here rests on an unconfirmed
+	 *  number (docs/FORGE_DATA.md).
+	 */
+	duration_verified: boolean,
+	data_age_seconds: number | null,
+};
+
+export type ForgeRecipe = {
+	id: string,
+	output_item: string,
+	output_name: string,
+	output_tier: string | null,
+	output_count: number,
+	icon_path: string | null,
+	inputs: ForgeIngredient[],
+	/**
+	 *  `None` only for a recipe with no duration at all (shouldn't happen —
+	 *  every forge recipe has NEU-REPO's own `duration` as a floor even when
+	 *  unverified). `duration_verified` says whether to trust it.
+	 */
+	base_duration_secs: number | null,
+	unlock_hotm: number | null,
+	hotm_note: string | null,
+	source: string,
+	verified_at: number | null,
+	/**
+	 *  `verified_at.is_some()` — surfaced as its own field so the frontend
+	 *  never has to re-derive "is this provisional" from a timestamp.
+	 */
+	duration_verified: boolean,
+};
 
 export type ItemSummary = {
 	item_id: string,
@@ -308,6 +427,20 @@ export type SettingsStatus = {
 	hypixel_api_key_set: boolean,
 	coflnet_token_set: boolean,
 	default_ign: string | null,
+	/**
+	 *  The user's own Quick Forge perk level (docs/SPEC.md §8 M2c) — passed
+	 *  into `get_forge_profit`/`rank_forge_profits` by the frontend, never
+	 *  read from settings inside the service layer itself (those functions
+	 *  take the level as an explicit parameter so they stay pure DB reads).
+	 *  `0` (no perk) if never set.
+	 */
+	quick_forge_level: number,
+	/**
+	 *  Forge slots the user currently has (2 at HotM Tier 2, +1 per tier up
+	 *  to 7 — SPEC.md §3.6-adjacent Forge mechanics). `0` if never set; the
+	 *  Forge panel treats that as "ask the user," not "zero slots."
+	 */
+	forge_slot_count: number,
 };
 
 export type SpreadRow = {

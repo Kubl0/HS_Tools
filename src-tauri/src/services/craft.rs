@@ -158,22 +158,24 @@ pub struct RecipeNode {
 
 /// Looks up the locally-cached icon path for an item, if any (see
 /// `ingest::icons`). Never fetches or generates one — a pure DB read.
-fn icon_path_for(conn: &Connection, item_id: &str) -> Option<String> {
+/// `pub(crate)`: reused by `services::forge`.
+pub(crate) fn icon_path_for(conn: &Connection, item_id: &str) -> Option<String> {
     queries::get_item_icon_path(conn, item_id).ok().flatten()
 }
 
 /// One resolved cost: the price itself, where it came from, and how stale
-/// that source is.
-struct ResolvedCost {
-    cost: f64,
-    source: CostSource,
-    data_age_seconds: i32,
+/// that source is. `pub(crate)`: `services::forge` reuses this for forge
+/// ingredient cost, same resolution order, rather than a second resolver.
+pub(crate) struct ResolvedCost {
+    pub(crate) cost: f64,
+    pub(crate) source: CostSource,
+    pub(crate) data_age_seconds: i32,
 }
 
 /// Bazaar buy price → lowest active BIN → sale median → NPC → `None`.
 /// `SKYBLOCK_COIN` is a fixed 1-coin-per-unit leaf, never looked up, always
-/// fresh.
-fn resolve_market_price(conn: &Connection, item_id: &str) -> Option<ResolvedCost> {
+/// fresh. `pub(crate)`: reused by `services::forge` for ingredient cost.
+pub(crate) fn resolve_market_price(conn: &Connection, item_id: &str) -> Option<ResolvedCost> {
     if item_id == COIN_ITEM_ID {
         return Some(ResolvedCost {
             cost: 1.0,

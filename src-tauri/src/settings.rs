@@ -9,6 +9,8 @@ const KEYCHAIN_SERVICE: &str = "dev.sbc.app";
 const HYPIXEL_KEY_USER: &str = "hypixel_api_key";
 const COFLNET_TOKEN_USER: &str = "coflnet_token";
 const DEFAULT_IGN_META_KEY: &str = "default_ign";
+const QUICK_FORGE_LEVEL_META_KEY: &str = "quick_forge_level";
+const FORGE_SLOT_COUNT_META_KEY: &str = "forge_slot_count";
 
 #[derive(Debug, Error)]
 pub enum SettingsError {
@@ -23,6 +25,16 @@ pub struct SettingsStatus {
     pub hypixel_api_key_set: bool,
     pub coflnet_token_set: bool,
     pub default_ign: Option<String>,
+    /// The user's own Quick Forge perk level (docs/SPEC.md §8 M2c) — passed
+    /// into `get_forge_profit`/`rank_forge_profits` by the frontend, never
+    /// read from settings inside the service layer itself (those functions
+    /// take the level as an explicit parameter so they stay pure DB reads).
+    /// `0` (no perk) if never set.
+    pub quick_forge_level: i32,
+    /// Forge slots the user currently has (2 at HotM Tier 2, +1 per tier up
+    /// to 7 — SPEC.md §3.6-adjacent Forge mechanics). `0` if never set; the
+    /// Forge panel treats that as "ask the user," not "zero slots."
+    pub forge_slot_count: i32,
 }
 
 fn entry(user: &str) -> Result<Entry, SettingsError> {
@@ -44,11 +56,19 @@ fn clear(user: &str) -> Result<(), SettingsError> {
     }
 }
 
+fn get_meta_i32(conn: &Connection, key: &str) -> Result<i32, SettingsError> {
+    Ok(queries::get_meta(conn, key)?
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0))
+}
+
 pub fn get_status(conn: &Connection) -> Result<SettingsStatus, SettingsError> {
     Ok(SettingsStatus {
         hypixel_api_key_set: is_set(HYPIXEL_KEY_USER)?,
         coflnet_token_set: is_set(COFLNET_TOKEN_USER)?,
         default_ign: queries::get_meta(conn, DEFAULT_IGN_META_KEY)?,
+        quick_forge_level: get_meta_i32(conn, QUICK_FORGE_LEVEL_META_KEY)?,
+        forge_slot_count: get_meta_i32(conn, FORGE_SLOT_COUNT_META_KEY)?,
     })
 }
 
@@ -72,5 +92,15 @@ pub fn clear_coflnet_token() -> Result<(), SettingsError> {
 
 pub fn set_default_ign(conn: &Connection, ign: &str) -> Result<(), SettingsError> {
     queries::set_meta(conn, DEFAULT_IGN_META_KEY, ign)?;
+    Ok(())
+}
+
+pub fn set_quick_forge_level(conn: &Connection, level: i32) -> Result<(), SettingsError> {
+    queries::set_meta(conn, QUICK_FORGE_LEVEL_META_KEY, &level.to_string())?;
+    Ok(())
+}
+
+pub fn set_forge_slot_count(conn: &Connection, count: i32) -> Result<(), SettingsError> {
+    queries::set_meta(conn, FORGE_SLOT_COUNT_META_KEY, &count.to_string())?;
     Ok(())
 }

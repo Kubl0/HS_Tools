@@ -6,6 +6,7 @@ use crate::logs::{self, LogDir};
 use crate::services::auctions;
 use crate::services::bazaar;
 use crate::services::craft;
+use crate::services::forge;
 use crate::services::wiki;
 use crate::settings;
 
@@ -50,6 +51,20 @@ pub fn clear_coflnet_token() -> Result<(), String> {
 pub fn set_default_ign(db: State<'_, Db>, ign: String) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     settings::set_default_ign(&conn, &ign).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_quick_forge_level(db: State<'_, Db>, level: i32) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    settings::set_quick_forge_level(&conn, level).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_forge_slot_count(db: State<'_, Db>, count: i32) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    settings::set_forge_slot_count(&conn, count).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -185,6 +200,35 @@ pub fn search_recipe_items(
 ) -> Result<Vec<craft::ItemSummary>, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     craft::search_recipe_items(&conn, &query, limit as usize).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn list_forge_recipes(db: State<'_, Db>) -> Result<Vec<forge::ForgeRecipe>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    forge::list_forge_recipes(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_forge_profit(
+    db: State<'_, Db>,
+    recipe_id: String,
+    quick_forge_level: i32,
+) -> Result<Option<forge::ForgeProfit>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    forge::get_forge_profit(&conn, &recipe_id, quick_forge_level).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn rank_forge_profits(
+    db: State<'_, Db>,
+    quick_forge_level: i32,
+    min_margin: Option<f64>,
+) -> Result<Vec<forge::ForgeProfit>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    forge::rank_forge_profits(&conn, quick_forge_level, min_margin).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -363,10 +363,15 @@ profiles(profile_id TEXT, player_uuid TEXT, ign TEXT, cute_name TEXT,
       data_json TEXT, networth REAL, fetched_at INTEGER,
       PRIMARY KEY(profile_id, player_uuid));
 
--- forge recipes: inputs, output, base duration. Seeded from config, verified in-game.
+-- forge recipes: inputs, output, base duration. Structure (inputs/output/
+-- count) comes from NEU-REPO's own forge recipes; base_duration_secs and
+-- unlock_hotm come from a checked-in config (src-tauri/config/
+-- forge_recipes.json), source+verified_at per row -- see docs/FORGE_DATA.md.
+-- hotm_note added beyond this sketch: real forge recipes gate on more than
+-- a bare HotM level (a collection tier, an NPC/quest requirement).
 forge_recipes(id TEXT PK, output_item TEXT, output_count INTEGER,
       inputs_json TEXT, base_duration_secs INTEGER, unlock_hotm INTEGER,
-      source TEXT, verified_at INTEGER);
+      hotm_note TEXT, source TEXT, verified_at INTEGER);
 
 -- user timers, both manual and forge-slot derived
 timers(id INTEGER PK, label TEXT, kind TEXT,
@@ -613,19 +618,42 @@ from Alda — 5.0K coins").
       reads the same cache.
 
 **M2c — Forge profits**
-- [ ] `forge_recipes` seed data: inputs, output, base duration, HOTM unlock level.
+
+Sourcing detailed in `docs/FORGE_DATA.md`. NEU-REPO's own 120 forge recipes supply structure
+(inputs/output/count); `base_duration_secs`/`unlock_hotm`/`hotm_note` come from the checked-in
+`src-tauri/config/forge_recipes.json`, `source` + `verified_at` per row. 119 of 120 cross-checked
+duration-for-duration against a fresh raw-wikitext fetch of `The_Forge/Table` (not an
+AI-summarized fetch — an earlier attempt at that produced a self-contradictory reading, which is
+exactly why the raw wikitext was used instead); the one remainder
+(`CRYSTAL_HOLLOWS_TRAVEL_SCROLL`, absent from that wiki page) stays `source: "neu-repo
+(unverified)"`, `verified_at: null`. Verified end-to-end against a real NEU-REPO sync
+(`forge recipes synced count=120` in a live run) and real bazaar data joining successfully
+against forge outputs.
+
+- [x] `forge_recipes` seed data: inputs, output, base duration, HOTM unlock level.
       NEU-REPO covers some; the rest goes in a checked-in config file with a `source` and
       `verified_at` field per row. **Do not trust any duration you haven't verified against
       the game or the wiki** — forge times get rebalanced and a stale duration silently
       corrupts every profit-per-hour figure below it.
-- [ ] Quick Forge perk: reduces forge time by a percentage that scales with HOTM level.
-      Store the reduction table in config, user sets their level in settings.
-- [ ] `get_forge_profit(recipe_id, quick_forge_level)` returning
-      `{ input_cost, output_value, margin, duration_secs, coins_per_hour }`.
+- [x] Quick Forge perk: reduces forge time by a percentage that scales with HOTM level.
+      Store the reduction table in config, user sets their level in settings. — The wiki's own
+      Quick Forge page contradicts itself (a 10.5-30% prose range vs. a per-level table capping
+      at 20.5%); `config/quick_forge.json` encodes the more granular per-level table values and
+      is marked `provisional: true` throughout the stack (`ForgeProfit.quick_forge_provisional`,
+      rendered in the Forge panel) rather than picking one silently — see `docs/FORGE_DATA.md`.
+- [x] `get_forge_profit(recipe_id, quick_forge_level)` returning
+      `{ input_cost, output_value, margin, duration_secs, coins_per_hour }`. — Shipped with a
+      richer shape than this sketch: `output_value`/`margin`/`coins_per_hour` are each split into
+      `_instant`/`_order` (bazaar sell_price vs. buy_price; same figure for both once off the
+      bazaar — BIN/sale-median/NPC-sell have no separate "patient" price), and every row carries
+      `duration_verified` so an unverified duration is never presented as settled fact.
       Input cost resolved bazaar → BIN → NPC per ingredient; output valued at instant-sell
-      *and* order-sell, both shown, since the difference is often the whole margin.
-- [ ] `rank_forge_profits` — sorted by coins/hour, not raw margin. A 3m profit over 4 hours
-      beats a 5m profit over 20.
+      *and* order-sell, both shown, since the difference is often the whole margin. — reuses
+      `craft::resolve_market_price` (widened to `pub(crate)`) for ingredient cost rather than a
+      second resolver.
+- [x] `rank_forge_profits` — sorted by coins/hour, not raw margin. A 3m profit over 4 hours
+      beats a 5m profit over 20. — ranked by `coins_per_hour_instant` (the conservative figure);
+      recipes with unresolved economics sort last rather than being dropped.
 - [ ] Forge panel: ranked table, slot count input, "what should I start now" view
 - [ ] Palette: `forge`, `forge <item>`
 

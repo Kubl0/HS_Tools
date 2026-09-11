@@ -1,3 +1,4 @@
+pub(crate) mod forge;
 pub mod hypixel;
 pub mod icons;
 pub mod neu_repo;

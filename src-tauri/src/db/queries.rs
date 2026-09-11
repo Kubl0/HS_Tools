@@ -227,6 +227,36 @@ pub fn recipes_for_output(
     rows
 }
 
+/// Every stored recipe of one `source_type` (e.g. `"forge"`), regardless of
+/// output — `ingest::forge` uses this to pull the full forge recipe set out
+/// of the already-synced `recipes` table rather than re-parsing NEU-REPO
+/// JSON a second time.
+pub fn recipes_by_source_type(
+    conn: &Connection,
+    source_type: &str,
+) -> rusqlite::Result<Vec<StoredRecipeRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT output_id, output_count, source_type, source_file, grid_json, inputs_json, coins_cost, duration_secs, drop_chance
+         FROM recipes WHERE source_type = ?1",
+    )?;
+    let rows = stmt
+        .query_map(params![source_type], |row| {
+            Ok(StoredRecipeRow {
+                output_id: row.get(0)?,
+                output_count: row.get(1)?,
+                source_type: row.get(2)?,
+                source_file: row.get(3)?,
+                grid_json: row.get(4)?,
+                inputs_json: row.get(5)?,
+                coins_cost: row.get(6)?,
+                duration_secs: row.get(7)?,
+                drop_chance: row.get(8)?,
+            })
+        })?
+        .collect();
+    rows
+}
+
 // --- item icons (ingest::icons) -------------------------------------------
 
 /// `(id, raw_json)` for every item with no `item_icons` row yet — the
@@ -602,6 +632,85 @@ pub fn lowest_active_bin_for(
                 row.get(7)?,
             ))
         },
+    )
+    .optional()
+}
+
+// --- forge recipes (M2c) ---------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct ForgeRecipeRow {
+    pub id: String,
+    pub output_item: String,
+    pub output_count: i32,
+    pub inputs_json: String,
+    pub base_duration_secs: Option<i32>,
+    pub unlock_hotm: Option<i32>,
+    pub hotm_note: Option<String>,
+    pub source: String,
+    pub verified_at: Option<i64>,
+}
+
+fn map_forge_recipe_row(row: &rusqlite::Row) -> rusqlite::Result<ForgeRecipeRow> {
+    Ok(ForgeRecipeRow {
+        id: row.get(0)?,
+        output_item: row.get(1)?,
+        output_count: row.get(2)?,
+        inputs_json: row.get(3)?,
+        base_duration_secs: row.get(4)?,
+        unlock_hotm: row.get(5)?,
+        hotm_note: row.get(6)?,
+        source: row.get(7)?,
+        verified_at: row.get(8)?,
+    })
+}
+
+/// Full replace within one transaction, same pattern as `rebuild_recipes` —
+/// rebuilt from scratch on every NEU-REPO sync (`ingest::forge::sync`).
+pub fn rebuild_forge_recipes(
+    conn: &mut Connection,
+    rows: &[ForgeRecipeRow],
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        tx.execute("DELETE FROM forge_recipes", [])?;
+        let mut stmt = tx.prepare(
+            "INSERT INTO forge_recipes
+             (id, output_item, output_count, inputs_json, base_duration_secs, unlock_hotm, hotm_note, source, verified_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        )?;
+        for r in rows {
+            stmt.execute(params![
+                r.id,
+                r.output_item,
+                r.output_count,
+                r.inputs_json,
+                r.base_duration_secs,
+                r.unlock_hotm,
+                r.hotm_note,
+                r.source,
+                r.verified_at
+            ])?;
+        }
+    }
+    tx.commit()
+}
+
+pub fn all_forge_recipes(conn: &Connection) -> rusqlite::Result<Vec<ForgeRecipeRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, output_item, output_count, inputs_json, base_duration_secs, unlock_hotm, hotm_note, source, verified_at
+         FROM forge_recipes ORDER BY output_item",
+    )?;
+    let rows = stmt.query_map([], map_forge_recipe_row)?.collect();
+    rows
+}
+
+pub fn get_forge_recipe(conn: &Connection, id: &str) -> rusqlite::Result<Option<ForgeRecipeRow>> {
+    conn.query_row(
+        "SELECT id, output_item, output_count, inputs_json, base_duration_secs, unlock_hotm, hotm_note, source, verified_at
+         FROM forge_recipes WHERE id = ?1",
+        params![id],
+        map_forge_recipe_row,
     )
     .optional()
 }

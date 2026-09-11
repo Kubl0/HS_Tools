@@ -33,6 +33,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         include_str!("migrations/0006_recipes_rebuild.sql"),
     ),
     (
+        "0007_forge_recipes",
+        include_str!("migrations/0007_forge_recipes.sql"),
+    ),
+    (
         "0008_wiki_cache",
         include_str!("migrations/0008_wiki_cache.sql"),
     ),

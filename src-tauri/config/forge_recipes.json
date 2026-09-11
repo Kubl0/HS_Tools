@@ -1,0 +1,962 @@
+[
+  {
+    "output_id": "AMBER_MATERIAL",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 6,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "AMBER_NECKLACE",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "AMBER_POLISHED_DRILL_ENGINE",
+    "base_duration_secs": 30,
+    "unlock_hotm": 9,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "AMETHYST_GAUNTLET",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "AMMONITE;4",
+    "base_duration_secs": 259200,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "ANKYLOSAURUS;4",
+    "base_duration_secs": 604800,
+    "unlock_hotm": 7,
+    "hotm_note": "Donating Clubbed Fossil to Dr. Stone",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "BASE_CAMP_TRAVEL_SCROLL",
+    "base_duration_secs": 36000,
+    "unlock_hotm": 7,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "BEACON_2",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "BEACON_3",
+    "base_duration_secs": 108000,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "BEACON_4",
+    "base_duration_secs": 144000,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "BEACON_5",
+    "base_duration_secs": 180000,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "BEJEWELED_COLLAR",
+    "base_duration_secs": 7200,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "BEJEWELED_HANDLE",
+    "base_duration_secs": 30,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "CRYSTAL_HOLLOWS_TRAVEL_SCROLL",
+    "base_duration_secs": 36000,
+    "unlock_hotm": null,
+    "hotm_note": null,
+    "source": "neu-repo (unverified)",
+    "verified_at": null
+  },
+  {
+    "output_id": "DIAMONITE",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DIVAN_BOOTS",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 6,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DIVAN_CHESTPLATE",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 6,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DIVAN_DRILL",
+    "base_duration_secs": 30,
+    "unlock_hotm": 7,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DIVAN_HELMET",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 6,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DIVAN_LEGGINGS",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 6,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DIVAN_PENDANT",
+    "base_duration_secs": 604800,
+    "unlock_hotm": 10,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DIVAN_POWDER_COATING",
+    "base_duration_secs": 129600,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DRILL_ENGINE",
+    "base_duration_secs": 108000,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DWARVEN_HANDWARMERS",
+    "base_duration_secs": 14400,
+    "unlock_hotm": 8,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "DWARVEN_METAL",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 8,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "FORGE_TRAVEL_SCROLL",
+    "base_duration_secs": 18000,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "FRIGID_HUSK",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 7,
+    "hotm_note": "Glacite V collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "FUEL_TANK",
+    "base_duration_secs": 36000,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GEMSTONE_CHAMBER",
+    "base_duration_secs": 14400,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GEMSTONE_DRILL_1",
+    "base_duration_secs": 14400,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GEMSTONE_DRILL_2",
+    "base_duration_secs": 30,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GEMSTONE_DRILL_3",
+    "base_duration_secs": 30,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GEMSTONE_DRILL_4",
+    "base_duration_secs": 30,
+    "unlock_hotm": 6,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GEMSTONE_FUEL_TANK",
+    "base_duration_secs": 30,
+    "unlock_hotm": 7,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GEMSTONE_MIXTURE",
+    "base_duration_secs": 14400,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GLACITE_AMALGAMATION",
+    "base_duration_secs": 14400,
+    "unlock_hotm": 7,
+    "hotm_note": "Glacite III collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GLACITE_CHISEL",
+    "base_duration_secs": 30,
+    "unlock_hotm": 9,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GLACITE_LANTERN",
+    "base_duration_secs": 43200,
+    "unlock_hotm": 8,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GLEAMING_CRYSTAL",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GOBLIN;4",
+    "base_duration_secs": 604800,
+    "unlock_hotm": 7,
+    "hotm_note": "Donating Ugly Fossil to Dr. Stone",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GOBLIN_OMELETTE",
+    "base_duration_secs": 64800,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GOBLIN_OMELETTE_BLUE_CHEESE",
+    "base_duration_secs": 64800,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GOBLIN_OMELETTE_PESTO",
+    "base_duration_secs": 64800,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GOBLIN_OMELETTE_SPICY",
+    "base_duration_secs": 64800,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GOBLIN_OMELETTE_SUNNY_SIDE",
+    "base_duration_secs": 64800,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "GOLDEN_PLATE",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "HOT_STUFF",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 4,
+    "hotm_note": "Hard Stone IV collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "JADE_BELT",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MAMMOTH;4",
+    "base_duration_secs": 604800,
+    "unlock_hotm": 7,
+    "hotm_note": "Donating Tusk Fossil to Dr. Stone",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_BELT",
+    "base_duration_secs": 3600,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_CLOAK",
+    "base_duration_secs": 3600,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_DRILL_1",
+    "base_duration_secs": 14400,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_DRILL_2",
+    "base_duration_secs": 30,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_DRILL_ENGINE",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_FUEL_TANK",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_GAUNTLET",
+    "base_duration_secs": 3600,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_LANTERN",
+    "base_duration_secs": 1800,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_NECKLACE",
+    "base_duration_secs": 3600,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MITHRIL_PLATE",
+    "base_duration_secs": 64800,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "MOLE;4",
+    "base_duration_secs": 259200,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PENGUIN;4",
+    "base_duration_secs": 604800,
+    "unlock_hotm": 7,
+    "hotm_note": "Donating Webbed Fossil to Dr. Stone",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECTLY_CUT_FUEL_TANK",
+    "base_duration_secs": 30,
+    "unlock_hotm": 8,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_AMBER_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 5,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_AMETHYST_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 5,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_AQUAMARINE_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 7,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_CHISEL",
+    "base_duration_secs": 30,
+    "unlock_hotm": 10,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_CITRINE_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 7,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_JADE_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 5,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_JASPER_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 5,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_ONYX_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 7,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_OPAL_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 5,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_PERIDOT_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 7,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_PLATE",
+    "base_duration_secs": 1800,
+    "unlock_hotm": 10,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_RUBY_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 5,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_SAPPHIRE_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 5,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PERFECT_TOPAZ_GEM",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 5,
+    "hotm_note": "Gemstone X collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PETRIFIED_STARFALL",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "POCKET_ICEBERG",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "POLISHED_TOPAZ_ROD",
+    "base_duration_secs": 43200,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PORTABLE_CAMPFIRE",
+    "base_duration_secs": 1800,
+    "unlock_hotm": 8,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "POWER_CRYSTAL",
+    "base_duration_secs": 7200,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "POWER_RELIC",
+    "base_duration_secs": 28800,
+    "unlock_hotm": 10,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "PURE_MITHRIL",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "REFINED_DIAMOND",
+    "base_duration_secs": 28800,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "REFINED_MITHRIL",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "REFINED_TITANIUM",
+    "base_duration_secs": 43200,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "REFINED_TUNGSTEN",
+    "base_duration_secs": 3600,
+    "unlock_hotm": 7,
+    "hotm_note": "Tungsten III collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "REFINED_UMBER",
+    "base_duration_secs": 3600,
+    "unlock_hotm": 7,
+    "hotm_note": "Umber III collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "REINFORCED_CHISEL",
+    "base_duration_secs": 30,
+    "unlock_hotm": 8,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "ROCK_GEMSTONE",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "RUBY_POLISHED_DRILL_ENGINE",
+    "base_duration_secs": 30,
+    "unlock_hotm": 7,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "SAPPHIRE_CLOAK",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "SAPPHIRE_POLISHED_DRILL_ENGINE",
+    "base_duration_secs": 30,
+    "unlock_hotm": 8,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "SECRET_RAILROAD_PASS",
+    "base_duration_secs": 30,
+    "unlock_hotm": 7,
+    "hotm_note": "Talking to Dulin",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "SKELETON_KEY",
+    "base_duration_secs": 1800,
+    "unlock_hotm": 10,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "SPINOSAURUS;4",
+    "base_duration_secs": 604800,
+    "unlock_hotm": 7,
+    "hotm_note": "Donating Spine Fossil to Dr. Stone",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "STARFALL_SEASONING",
+    "base_duration_secs": 64800,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_ARTIFACT",
+    "base_duration_secs": 129600,
+    "unlock_hotm": 4,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_BELT",
+    "base_duration_secs": 16200,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_CLOAK",
+    "base_duration_secs": 16200,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_DRILL_1",
+    "base_duration_secs": 14400,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_DRILL_2",
+    "base_duration_secs": 30,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_DRILL_3",
+    "base_duration_secs": 30,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_DRILL_4",
+    "base_duration_secs": 30,
+    "unlock_hotm": 6,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_DRILL_ENGINE",
+    "base_duration_secs": 30,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_FUEL_TANK",
+    "base_duration_secs": 30,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_GAUNTLET",
+    "base_duration_secs": 16200,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_LANTERN",
+    "base_duration_secs": 14400,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_NECKLACE",
+    "base_duration_secs": 16200,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_RELIC",
+    "base_duration_secs": 259200,
+    "unlock_hotm": 5,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_RING",
+    "base_duration_secs": 72000,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_TALISMAN",
+    "base_duration_secs": 50400,
+    "unlock_hotm": 2,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TITANIUM_TESSERACT",
+    "base_duration_secs": 21600,
+    "unlock_hotm": 3,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TUNGSTEN_KEY",
+    "base_duration_secs": 30,
+    "unlock_hotm": 7,
+    "hotm_note": "Tungsten IV collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TUNGSTEN_KEYCHAIN",
+    "base_duration_secs": 64800,
+    "unlock_hotm": 8,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TUNGSTEN_PLATE",
+    "base_duration_secs": 10800,
+    "unlock_hotm": 7,
+    "hotm_note": "Tungsten VI collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "TYRANNOSAURUS;4",
+    "base_duration_secs": 604800,
+    "unlock_hotm": 7,
+    "hotm_note": "Donating Footprint Fossil to Dr. Stone",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "UMBER_KEY",
+    "base_duration_secs": 30,
+    "unlock_hotm": 7,
+    "hotm_note": "Umber IV collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "UMBER_PLATE",
+    "base_duration_secs": 10800,
+    "unlock_hotm": 7,
+    "hotm_note": "Umber VI collection",
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  },
+  {
+    "output_id": "WILL_O_WISP",
+    "base_duration_secs": 86400,
+    "unlock_hotm": 10,
+    "hotm_note": null,
+    "source": "https://hypixelskyblock.minecraft.wiki/wiki/The_Forge/Table",
+    "verified_at": "2026-09-11"
+  }
+]
