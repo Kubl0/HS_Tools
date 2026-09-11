@@ -511,36 +511,47 @@ the AI is instructed to mention it when data is older than 10 minutes.
 ## 8. Task plan
 
 ### M0 — Shell
-- [ ] `pnpm create tauri-app`, React + TS + Vite, strict mode on
-- [ ] Tailwind + shadcn/ui, dark theme
-- [ ] SQLite init, WAL, migration runner reading `db/migrations/*.sql`
-- [ ] Settings: Hypixel key + optional Coflnet token — keychain-backed; default IGN —
+- [x] `pnpm create tauri-app`, React + TS + Vite, strict mode on
+- [x] Tailwind + shadcn/ui, dark theme
+- [x] SQLite init, WAL, migration runner reading `db/migrations/*.sql` (migrations are
+      embedded via `include_str!` at compile time rather than read from disk at runtime —
+      see §2 — but the substance, applying `db/migrations/*.sql` in order, is unchanged)
+- [x] Settings: Hypixel key + optional Coflnet token — keychain-backed; default IGN —
       SQLite `meta` table (not a secret)
-- [ ] Panel grid with react-resizable-panels; layout persisted to SQLite
-- [ ] `Cmd+K` palette skeleton with a single `settings` command
-- [ ] `tracing` to a rotating log file; log viewer panel
+- [x] Panel grid with react-resizable-panels; layout persisted to SQLite
+- [x] `Cmd+K` palette skeleton with a single `settings` command (since grown to also cover
+      `bz`/`recipe`/`uses` — see M1/M2b)
+- [x] `tracing` to a rotating log file; log viewer panel
 
 ### M1 — Bazaar
-- [ ] `ingest/hypixel.rs`: bazaar poller, 60s, shared rate limiter
-- [ ] Write to `bazaar_snapshots`; upsert `meta.last_bazaar_sweep`
-- [ ] NEU-REPO clone + parse into `items`
-- [ ] Services: `get_bazaar_product`, `search_bazaar`, `get_bazaar_history`,
+- [x] `ingest/hypixel.rs`: bazaar poller, 60s, shared rate limiter
+- [x] Write to `bazaar_snapshots`; upsert `meta.last_bazaar_sweep`
+- [x] NEU-REPO clone + parse into `items`
+- [x] Services: `get_bazaar_product`, `search_bazaar`, `get_bazaar_history`,
       `get_bazaar_spreads`
-- [ ] Bazaar panel: fuzzy search, sortable table, spread/volume columns, order book depth
-- [ ] Recharts price history with 5m/1h/1d toggle
-- [ ] Nightly rollup + prune job
-- [ ] Palette command: `bz <item>`
+- [x] Bazaar panel: fuzzy search, sortable table, spread/volume columns, order book depth
+      (buy/sell order-count columns as the depth proxy, not a full order-book visualization)
+- [x] Recharts price history with 5m/1h/1d toggle
+- [x] Nightly rollup + prune job
+- [x] Palette command: `bz <item>`
 
 ### M2 — Auctions & crafting
-- [ ] `auctions_ended` poller, 60s, append to `auction_sales`
-- [ ] Full `auctions` sweep every 5m, sequential pages, skip on unchanged `lastUpdated`
-- [ ] Replace `active_bins` per sweep (transactional)
-- [ ] Services: `get_lowest_bin`, `get_sale_history`, `get_auction_stats`
-- [ ] Coflnet client with the §3.2 limiter; feature-flagged off by default
+- [x] `auctions_ended` poller, 60s, append to `auction_sales`
+- [x] Full `auctions` sweep every 5m, sequential pages, skip on unchanged `lastUpdated`
+- [x] Replace `active_bins` per sweep (transactional)
+- [x] Services: `get_lowest_bin`, `get_sale_history`, `get_auction_stats`
+- [ ] Coflnet client with the §3.2 limiter; feature-flagged off by default — not built;
+      `settings.rs` only stores the token, no `ingest/coflnet.rs` client exists yet
 - [ ] `get_craft_cost` — recursive, memoized, picks cheapest of bazaar / lowest BIN / NPC
-      per ingredient, guards against recipe cycles, respects a depth cap
-- [ ] Craft panel: ingredient tree, cost vs. market, profit margin
-- [ ] Palette: `craft <item>`, `bin <item>`
+      per ingredient, guards against recipe cycles, respects a depth cap — no standalone
+      function by this name, but M2b's `get_recipe_tree` (see below) ended up satisfying the
+      same properties (recursive per-ingredient cost, bazaar → BIN → sale median → NPC
+      resolution, cycle guard, depth cap) as a side effect of the recipe-tree rebuild;
+      `compare_craft_vs_buy` from §5 was never built separately either
+- [ ] Craft panel: ingredient tree, cost vs. market, profit margin — the tree-with-cost part
+      is covered by the Recipe panel (M2b); no profit-margin (cost vs. sell price) view exists
+- [ ] Palette: `craft <item>`, `bin <item>` — `craft <item>` is superseded by `recipe <item>`
+      (M2b); `bin <item>` (a direct lowest-BIN palette lookup) was never added
 
 **M2a implementation note:** `auction_sales`/`active_bins` need `item_id`, but
 neither `/skyblock/auctions` nor `/skyblock/auctions_ended` expose it as plain
@@ -651,6 +662,49 @@ from Alda — 5.0K coins").
 - [ ] Timer panel: active list with live countdowns, upcoming calendar events alongside
 - [ ] Optional: compact always-on-top timer strip (reuses the M6 overlay window)
 - [ ] Palette: `timer 45m cookie`, `timers`, `events`
+
+### M3.5 — Navigation redesign & visual design pass
+
+Two stages, in order. Do not start Stage 2 without explicit user approval of Stage 1.
+
+**Stage 1 — proposal, no code.**
+
+Every panel shipped so far (bazaar table, recipe grid/tree, wiki article view, timer strip,
+palette) was built independently against the M0 shell — a resizable multi-panel grid,
+all panels visible side by side via `react-resizable-panels` — and defaults to stock
+shadcn styling. Reconsider both before adding more surfaces.
+
+Target navigation shape: sidebar + a single focused view per section (bazaar, recipes,
+wiki, timers, etc.), similar to VS Code/Discord — pick a section, it fills the window.
+
+Use the `frontend-design` skill to think through:
+- [ ] Sidebar organization — what the sections are, how they're grouped/ordered
+- [ ] What happens to cases where two things visible at once was genuinely useful (e.g.
+      a bazaar chart alongside a craft-cost tree). **Confirm with the user which specific
+      cases matter before assuming none do** — do not unilaterally decide multi-view has
+      no value.
+- [ ] Whether any in-section split-view capability survives the redesign
+- [ ] Where the M5 AI chat lives relative to sections — persistent/always-reachable vs.
+      its own section. This needs an explicit decision; no good default exists here.
+- [ ] A real visual direction (not default shadcn) covering color, type, and density
+
+Produce a written proposal and, if useful, a static non-functional mockup for review.
+**Do not touch existing panel/routing code in this stage.**
+
+**Stage 2 — implementation, after user approval of Stage 1.**
+
+- [ ] Migrate the shell: scope what changes in `app/`, whether `react-resizable-panels`
+      still has a role or is removed entirely
+- [ ] Adapt `panelRegistry.tsx` and the Zustand layout store to the new navigation model
+- [ ] Apply the approved visual direction across all panels built through M3c (bazaar,
+      recipe grid/tree, wiki, external tools, timers)
+- [ ] Update SPEC.md §1 (stack) and §2 (repo layout) to reflect the new shell — this
+      revises decisions M0 made, so it must be explicit in the docs, not a silent drift
+- [ ] Update CLAUDE.md's Conventions to note panel components should consult the
+      `frontend-design` skill for visual/layout work going forward
+
+**Out of scope for this milestone overall:** unrelated new features or new panels beyond
+the navigation/visual rework itself.
 
 ### M4 — Profile & item valuation
 

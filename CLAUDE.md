@@ -42,6 +42,8 @@ is the short version for humans.
 - Errors: `thiserror` in Rust, typed results across IPC. Never `unwrap()` on anything
   touching network or user data.
 - Outbound requests set `User-Agent: sbc/0.1 (+github.com/Kubl0/HS_Tools)`.
+- Panel components consult the `frontend-design` skill for typography and layout decisions —
+  on any visual/layout work, not only when scaffolding new UI.
 
 ## Data safety
 
