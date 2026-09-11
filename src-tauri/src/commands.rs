@@ -6,6 +6,7 @@ use crate::logs::{self, LogDir};
 use crate::services::auctions;
 use crate::services::bazaar;
 use crate::services::craft;
+use crate::services::wiki;
 use crate::settings;
 
 const PANEL_LAYOUT_META_KEY: &str = "panel_layout";
@@ -184,4 +185,24 @@ pub fn search_recipe_items(
 ) -> Result<Vec<craft::ItemSummary>, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     craft::search_recipe_items(&conn, &query, limit as usize).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn search_wiki(query: String, limit: u32) -> Result<Vec<wiki::WikiHit>, String> {
+    wiki::search_wiki(&query, limit as usize)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_wiki_article(
+    db: State<'_, Db>,
+    source: String,
+    title: String,
+) -> Result<Option<wiki::WikiArticle>, String> {
+    wiki::get_wiki_article(&db, &source, &title)
+        .await
+        .map_err(|e| e.to_string())
 }

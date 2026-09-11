@@ -2,6 +2,7 @@ pub mod hypixel;
 pub mod icons;
 pub mod neu_repo;
 pub mod rollup;
+pub mod wiki;
 
 use std::num::NonZeroU32;
 use std::sync::Arc;

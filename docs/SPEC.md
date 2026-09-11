@@ -630,8 +630,8 @@ from Alda — 5.0K coins").
 - [ ] Palette: `forge`, `forge <item>`
 
 ### M3 — Wiki
-- [ ] MediaWiki client for both wikis, 7-day HTML cache
-- [ ] Services: `search_wiki`, `get_wiki_article`
+- [x] MediaWiki client for both wikis, 7-day HTML cache
+- [x] Services: `search_wiki`, `get_wiki_article`
 - [ ] Wiki panel: search, article render, sanitize, in-panel link navigation, back/forward
 - [ ] Palette: `wiki <query>`
 

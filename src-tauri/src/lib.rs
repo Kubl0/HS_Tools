@@ -12,25 +12,12 @@ use tauri::Manager;
 use tauri_specta::{collect_commands, Builder};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
-fn init_tracing(log_dir: &std::path::Path) -> tracing_appender::non_blocking::WorkerGuard {
-    let file_appender = tracing_appender::rolling::daily(log_dir, "sbc.log");
-    let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
-
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let file_layer = fmt::layer().with_writer(non_blocking).with_ansi(false);
-    let registry = tracing_subscriber::registry().with(filter).with(file_layer);
-
-    #[cfg(debug_assertions)]
-    registry.with(fmt::layer()).init();
-    #[cfg(not(debug_assertions))]
-    registry.init();
-
-    guard
-}
-
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let specta_builder = Builder::<tauri::Wry>::new().commands(collect_commands![
+/// Shared between `run()` and the `export_bindings` test below, so
+/// regenerating `bindings.ts` (CLAUDE.md: generated, never hand-written)
+/// doesn't require launching the actual GUI app — `tauri-specta`'s command
+/// list/export only needs this builder, not a running window.
+fn build_specta_builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new().commands(collect_commands![
         commands::get_settings_status,
         commands::set_hypixel_api_key,
         commands::clear_hypixel_api_key,
@@ -50,7 +37,30 @@ pub fn run() {
         commands::get_recipe_tree,
         commands::get_recipe_uses,
         commands::search_recipe_items,
-    ]);
+        commands::search_wiki,
+        commands::get_wiki_article,
+    ])
+}
+
+fn init_tracing(log_dir: &std::path::Path) -> tracing_appender::non_blocking::WorkerGuard {
+    let file_appender = tracing_appender::rolling::daily(log_dir, "sbc.log");
+    let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
+
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let file_layer = fmt::layer().with_writer(non_blocking).with_ansi(false);
+    let registry = tracing_subscriber::registry().with(filter).with(file_layer);
+
+    #[cfg(debug_assertions)]
+    registry.with(fmt::layer()).init();
+    #[cfg(not(debug_assertions))]
+    registry.init();
+
+    guard
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let specta_builder = build_specta_builder();
 
     #[cfg(debug_assertions)]
     specta_builder
@@ -81,4 +91,20 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regenerates `../src/services/bindings.ts` without launching the GUI
+    /// app -- `run()` only exports it as a side effect of actually starting
+    /// Tauri, which needs a window. Run `cargo test export_bindings` after
+    /// any command signature or specta-typed struct change.
+    #[test]
+    fn export_bindings() {
+        build_specta_builder()
+            .export(Typescript::default(), "../src/services/bindings.ts")
+            .expect("failed to export typescript bindings");
+    }
 }

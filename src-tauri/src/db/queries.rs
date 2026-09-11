@@ -634,3 +634,51 @@ pub fn bazaar_candles_range(
         .collect();
     rows
 }
+
+// --- wiki cache (docs/SPEC.md §3.4, §8 M3) -----------------------------
+
+pub struct WikiCacheRow {
+    pub html: String,
+    pub fetched_at: i64,
+    /// The article's own last-edit date on the wiki (MediaWiki
+    /// `rvprop=timestamp`), distinct from `fetched_at`. `None` if the
+    /// revision-timestamp lookup failed or returned nothing -- CLAUDE.md
+    /// rule 4 provenance, never fabricated.
+    pub source_date: Option<i64>,
+}
+
+pub fn get_wiki_cache(
+    conn: &Connection,
+    source: &str,
+    title: &str,
+) -> rusqlite::Result<Option<WikiCacheRow>> {
+    conn.query_row(
+        "SELECT html, fetched_at, source_date FROM wiki_cache WHERE source = ?1 AND title = ?2",
+        params![source, title],
+        |row| {
+            Ok(WikiCacheRow {
+                html: row.get(0)?,
+                fetched_at: row.get(1)?,
+                source_date: row.get(2)?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn upsert_wiki_cache(
+    conn: &Connection,
+    source: &str,
+    title: &str,
+    html: &str,
+    fetched_at: i64,
+    source_date: Option<i64>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO wiki_cache (source, title, html, fetched_at, source_date) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(source, title) DO UPDATE SET
+            html = excluded.html, fetched_at = excluded.fetched_at, source_date = excluded.source_date",
+        params![source, title, html, fetched_at, source_date],
+    )?;
+    Ok(())
+}

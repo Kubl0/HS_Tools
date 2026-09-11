@@ -82,6 +82,23 @@ export const commands = {
 } | null, string>(__TAURI_INVOKE("get_recipe_tree", { itemId, depth })),
 	getRecipeUses: (itemId: string) => typedError<ItemSummary[], string>(__TAURI_INVOKE("get_recipe_uses", { itemId })),
 	searchRecipeItems: (query: string, limit: number) => typedError<ItemSummary[], string>(__TAURI_INVOKE("search_recipe_items", { query, limit })),
+	searchWiki: (query: string, limit: number) => typedError<WikiHit[], string>(__TAURI_INVOKE("search_wiki", { query, limit })),
+	getWikiArticle: (source: string, title: string) => typedError<{
+	source: string,
+	source_label: string,
+	title: string,
+	html: string,
+	url: string,
+	data_age_seconds: number,
+	/**
+	 *  Unix seconds of the article's last edit *on the wiki* -- provenance
+	 *  (CLAUDE.md rule 4), distinct from `data_age_seconds` (our cache
+	 *  freshness). `f64` per project convention for wire-facing timestamps.
+	 *  `None` if the wiki's revision-timestamp lookup failed or returned
+	 *  nothing -- never fabricated.
+	 */
+	source_date: number | null,
+} | null, string>(__TAURI_INVOKE("get_wiki_article", { source, title })),
 };
 
 /* Types */
@@ -307,6 +324,32 @@ export type SpreadRow = {
 	/**  Liquidity proxy: min(buy_moving_week, sell_moving_week) from the latest snapshot. */
 	volume: number,
 	ts: number | null,
+	data_age_seconds: number,
+};
+
+export type WikiArticle = {
+	source: string,
+	source_label: string,
+	title: string,
+	html: string,
+	url: string,
+	data_age_seconds: number,
+	/**
+	 *  Unix seconds of the article's last edit *on the wiki* -- provenance
+	 *  (CLAUDE.md rule 4), distinct from `data_age_seconds` (our cache
+	 *  freshness). `f64` per project convention for wire-facing timestamps.
+	 *  `None` if the wiki's revision-timestamp lookup failed or returned
+	 *  nothing -- never fabricated.
+	 */
+	source_date: number | null,
+};
+
+export type WikiHit = {
+	source: string,
+	source_label: string,
+	title: string,
+	snippet: string,
+	url: string,
 	data_age_seconds: number,
 };
 
