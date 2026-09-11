@@ -30,9 +30,71 @@ export const commands = {
 	searchBazaar: (query: string, limit: number) => typedError<BazaarQuote[], string>(__TAURI_INVOKE("search_bazaar", { query, limit })),
 	getBazaarHistory: (productId: string, interval: string, from: number | null, to: number | null) => typedError<Candle[], string>(__TAURI_INVOKE("get_bazaar_history", { productId, interval, from, to })),
 	getBazaarSpreads: (minVolume: number | null, limit: number) => typedError<SpreadRow[], string>(__TAURI_INVOKE("get_bazaar_spreads", { minVolume, limit })),
+	getLowestBin: (itemId: string) => typedError<{
+	item_id: string,
+	price: number | null,
+	/**
+	 *  `None` when the listing's item_bytes couldn't be decoded — never a
+	 *  stand-in for a real stack size.
+	 */
+	count: number | null,
+	item_name: string | null,
+	ends_at: number | null,
+	data_age_seconds: number,
+} | null, string>(__TAURI_INVOKE("get_lowest_bin", { itemId })),
+	getSaleHistory: (itemId: string, days: number) => typedError<Sale[], string>(__TAURI_INVOKE("get_sale_history", { itemId, days })),
+	getAuctionStats: (itemId: string, days: number) => typedError<AuctionStats, string>(__TAURI_INVOKE("get_auction_stats", { itemId, days })),
+	getRecipeTree: (itemId: string, depth: number) => typedError<{
+	item_id: string,
+	name: string,
+	tier: string | null,
+	/**  Cheapest resolved cost for one unit of this item. */
+	unit_cost: number | null,
+	cost_source: CostSource,
+	/**
+	 *  True when this item already appears as an ancestor of itself in the
+	 *  current path — recursion stops here rather than looping forever.
+	 */
+	is_cycle: boolean,
+	/**
+	 *  True when the depth cap was reached here and this item does have
+	 *  further recipe routes that simply weren't expanded.
+	 */
+	truncated: boolean,
+	/**
+	 *  All known acquisition routes, cheapest per-unit cost first. Empty
+	 *  when the item has no known recipe (raw material / bazaar-only).
+	 */
+	routes: RecipeRoute[],
+	/**
+	 *  Age of the price data behind `unit_cost` — the bazaar/BIN/sale/NPC
+	 *  snapshot age directly, or the oldest ingredient age feeding a
+	 *  Recipe-sourced cost. `None` iff `unit_cost` is `None` (see
+	 *  CLAUDE.md: every quantitative claim needs a data age; this is the
+	 *  one on this node's cost figure specifically).
+	 */
+	data_age_seconds: number | null,
+	/**
+	 *  Absolute path to the locally-cached icon file, or `None` if
+	 *  unavailable. See `ItemSummary::icon_path`.
+	 */
+	icon_path: string | null,
+} | null, string>(__TAURI_INVOKE("get_recipe_tree", { itemId, depth })),
+	getRecipeUses: (itemId: string) => typedError<ItemSummary[], string>(__TAURI_INVOKE("get_recipe_uses", { itemId })),
+	searchRecipeItems: (query: string, limit: number) => typedError<ItemSummary[], string>(__TAURI_INVOKE("search_recipe_items", { query, limit })),
 };
 
 /* Types */
+export type AuctionStats = {
+	item_id: string,
+	count: number,
+	/**  `None` when no sales fell in the window — an absent stat, not a real 0. */
+	median: number | null,
+	p25: number | null,
+	p75: number | null,
+	data_age_seconds: number,
+};
+
 export type BazaarQuote = {
 	product_id: string,
 	name: string,
@@ -57,6 +119,171 @@ export type Candle = {
 	low: number | null,
 	close: number | null,
 	volume: number,
+	data_age_seconds: number,
+};
+
+export type CostSource = "bazaar" | "bin" | 
+/**
+ *  Nearest-rank median over completed sales in the last
+ *  `SALE_MEDIAN_WINDOW_DAYS` days — a real clearing price, used when
+ *  there's no bazaar listing or active BIN.
+ */
+"sale_median" | 
+/**  This item's own cheapest pure-coin `npc_shop` route. */
+"npc" | 
+/**
+ *  Cheapest resolved cost came from crafting the item's own recipe
+ *  rather than buying it directly.
+ */
+"recipe" | 
+/**  The flat 1-coin-per-unit leaf for `SKYBLOCK_COIN` costs. */
+"coins" | 
+/**
+ *  No bazaar listing, no active BIN, no sale history, no NPC route, and
+ *  no priceable recipe route.
+ */
+"unknown";
+
+export type ItemSummary = {
+	item_id: string,
+	name: string,
+	tier: string | null,
+	/**
+	 *  Absolute path to the locally-cached icon file, or `None` if
+	 *  unavailable. Populated by `ingest::icons`, read-only here — see
+	 *  CLAUDE.md rule 2 ("UI never touches the network"): this is a cache
+	 *  lookup, never a fetch. The frontend turns this into a displayable
+	 *  URL via Tauri's `convertFileSrc`.
+	 */
+	icon_path: string | null,
+};
+
+export type PriceQuote = {
+	item_id: string,
+	price: number | null,
+	/**
+	 *  `None` when the listing's item_bytes couldn't be decoded — never a
+	 *  stand-in for a real stack size.
+	 */
+	count: number | null,
+	item_name: string | null,
+	ends_at: number | null,
+	data_age_seconds: number,
+};
+
+export type RecipeIngredient = {
+	count: number,
+	node: RecipeNode,
+};
+
+export type RecipeNode = {
+	item_id: string,
+	name: string,
+	tier: string | null,
+	/**  Cheapest resolved cost for one unit of this item. */
+	unit_cost: number | null,
+	cost_source: CostSource,
+	/**
+	 *  True when this item already appears as an ancestor of itself in the
+	 *  current path — recursion stops here rather than looping forever.
+	 */
+	is_cycle: boolean,
+	/**
+	 *  True when the depth cap was reached here and this item does have
+	 *  further recipe routes that simply weren't expanded.
+	 */
+	truncated: boolean,
+	/**
+	 *  All known acquisition routes, cheapest per-unit cost first. Empty
+	 *  when the item has no known recipe (raw material / bazaar-only).
+	 */
+	routes: RecipeRoute[],
+	/**
+	 *  Age of the price data behind `unit_cost` — the bazaar/BIN/sale/NPC
+	 *  snapshot age directly, or the oldest ingredient age feeding a
+	 *  Recipe-sourced cost. `None` iff `unit_cost` is `None` (see
+	 *  CLAUDE.md: every quantitative claim needs a data age; this is the
+	 *  one on this node's cost figure specifically).
+	 */
+	data_age_seconds: number | null,
+	/**
+	 *  Absolute path to the locally-cached icon file, or `None` if
+	 *  unavailable. See `ItemSummary::icon_path`.
+	 */
+	icon_path: string | null,
+};
+
+export type RecipeRoute = {
+	source_type: RecipeSource,
+	/**
+	 *  Provenance: the NEU file this route was found in (e.g.
+	 *  `"FARM_MERCHANT_NPC"`) — shown in the UI so "how do I get this"
+	 *  answers with *where*, per RECIPES_REBUILD.md §4.
+	 */
+	source_file: string,
+	output_count: number,
+	ingredients: RecipeIngredient[],
+	/**
+	 *  Cost to produce `output_count` units via this route. `None` if any
+	 *  ingredient's own cost is unresolved, or unconditionally for
+	 *  `source_type == Drop` — a drop chance is never a cost (AC8).
+	 */
+	total_cost: number | null,
+	/**
+	 *  Oldest `data_age_seconds` among this route's ingredients — the whole
+	 *  total is only as fresh as its stalest input. `None` iff `total_cost`
+	 *  is `None`.
+	 */
+	data_age_seconds: number | null,
+	/**
+	 *  `source_type == Drop` only — NEU's chance string verbatim (e.g.
+	 *  `"0.5%"`). Display-only, never parsed into a cost.
+	 */
+	drop_chance: string | null,
+	/**
+	 *  Forge build time or katgrade upgrade time, in seconds. `None` for
+	 *  every other source type.
+	 */
+	duration_secs: number | null,
+	/**
+	 *  For `source_type == Crafting` only: the 9 crafting-grid cells, in
+	 *  `recipe::CRAFTING_GRID_SLOTS` order (A1,A2,A3,B1,B2,B3,C1,C2,C3),
+	 *  each holding an index into `ingredients` or `None` for an empty
+	 *  cell. `None` (not an empty vec) for every other source type —
+	 *  forge/trade/katgrade/npc_shop/drop have no cell geometry to draw.
+	 * 
+	 *  This indexes into `ingredients` rather than duplicating it: a
+	 *  crafting route's `ingredients` are already exactly its occupied
+	 *  cells in slot order (see `recipe::parse_crafting` — crafting
+	 *  ingredients are deliberately never merged), so the grid is just a
+	 *  view over them, not a second copy of a — potentially large,
+	 *  recursive — subtree.
+	 */
+	grid: (number | null)[] | null,
+};
+
+/**
+ *  Which of the six NEU-REPO recipe shapes a `NormalizedRecipe` came from
+ *  (docs/RECIPES_REBUILD.md §2). `Drop` is not a craft in any purchasable
+ *  sense — it's a source, kept in the same table so `get_recipes` can
+ *  answer "how do I get this" uniformly, but it must never be cost-ranked
+ *  against a purchasable route (see RECIPES_REBUILD.md AC8).
+ */
+export type RecipeSource = "crafting" | "forge" | "trade" | "npc_shop" | "kat_grade" | "drop";
+
+export type Sale = {
+	uuid: string,
+	item_id: string,
+	ts: number | null,
+	price: number | null,
+	bin: boolean,
+	/**
+	 *  `None` when this sale's item_bytes couldn't be decoded — never a
+	 *  stand-in for a real stack size.
+	 */
+	count: number | null,
+	item_name: string | null,
+	tier: string | null,
 	data_age_seconds: number,
 };
 

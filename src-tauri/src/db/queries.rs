@@ -60,6 +60,173 @@ pub fn upsert_items(conn: &mut Connection, rows: &[ItemRow]) -> rusqlite::Result
     tx.commit()
 }
 
+pub fn get_item(conn: &Connection, item_id: &str) -> rusqlite::Result<Option<ItemRow>> {
+    conn.query_row(
+        "SELECT id, name, tier, category, npc_sell, recipe_json, raw_json, updated_at
+         FROM items WHERE id = ?1",
+        params![item_id],
+        |row| {
+            Ok(ItemRow {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                tier: row.get(2)?,
+                category: row.get(3)?,
+                npc_sell: row.get(4)?,
+                recipe_json: row.get(5)?,
+                raw_json: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// `(id, name, tier)` for every item — used for in-memory fuzzy search.
+/// `items` tops out around ~10-15k rows (NEU-REPO's full item set), so a
+/// full scan per search is cheap; not worth indexing/FTS for M2b.
+pub fn all_item_summaries(
+    conn: &Connection,
+) -> rusqlite::Result<Vec<(String, String, Option<String>)>> {
+    let mut stmt = conn.prepare("SELECT id, name, tier FROM items")?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect();
+    rows
+}
+
+// --- recipe reverse index (RECIPES_REBUILD.md) -----------------------------
+
+/// Items that use `ingredient_id` in some recipe route, joined for display.
+/// `DISTINCT` on the *item*, not the recipe row — an item can reach the
+/// same ingredient through more than one of its own routes (e.g. two
+/// different crafting recipes both using redstone) and should still appear
+/// once.
+pub fn recipe_uses_for(
+    conn: &Connection,
+    ingredient_id: &str,
+) -> rusqlite::Result<Vec<(String, String, Option<String>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT i.id, i.name, i.tier
+         FROM recipe_ingredients ri
+         JOIN recipes r ON r.id = ri.recipe_id
+         JOIN items i ON i.id = r.output_id
+         WHERE ri.ingredient_id = ?1
+         ORDER BY i.name",
+    )?;
+    let rows = stmt
+        .query_map(params![ingredient_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect();
+    rows
+}
+
+// --- recipes index (RECIPES_REBUILD.md) ------------------------------------
+
+/// One row of `recipes`, pre-shaped by `ingest::neu_repo` from a
+/// `recipe::NormalizedRecipe` (JSON fields already serialized, `source_type`
+/// already stringified) — this module stays free of a `recipe::` dependency,
+/// matching the `ItemRow` precedent above.
+pub struct RecipeRow {
+    pub output_id: String,
+    pub output_count: i32,
+    pub source_type: String,
+    pub source_file: String,
+    pub grid_json: Option<String>,
+    pub inputs_json: String,
+    pub coins_cost: Option<i64>,
+    pub duration_secs: Option<i32>,
+    pub drop_chance: Option<String>,
+    /// Distinct ingredient item ids this recipe references (coins already
+    /// excluded) — written into `recipe_ingredients` alongside the recipe
+    /// row itself rather than re-derived from `inputs_json` later.
+    pub ingredient_ids: Vec<String>,
+}
+
+/// Full replace within one transaction — same pattern as the `recipe_uses`
+/// index this supersedes (and every other NEU-REPO-derived table): a full
+/// sync is cheap enough that diffing the old index against the new recipe
+/// set isn't worth it.
+pub fn rebuild_recipes(conn: &mut Connection, rows: &[RecipeRow]) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        tx.execute("DELETE FROM recipe_ingredients", [])?;
+        tx.execute("DELETE FROM recipes", [])?;
+        let mut insert_recipe = tx.prepare(
+            "INSERT INTO recipes
+             (output_id, output_count, source_type, source_file, grid_json, inputs_json, coins_cost, duration_secs, drop_chance)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        )?;
+        let mut insert_ingredient = tx.prepare(
+            "INSERT OR IGNORE INTO recipe_ingredients (recipe_id, ingredient_id) VALUES (?1, ?2)",
+        )?;
+        for r in rows {
+            insert_recipe.execute(params![
+                r.output_id,
+                r.output_count,
+                r.source_type,
+                r.source_file,
+                r.grid_json,
+                r.inputs_json,
+                r.coins_cost,
+                r.duration_secs,
+                r.drop_chance
+            ])?;
+            let recipe_id = tx.last_insert_rowid();
+            for ingredient_id in &r.ingredient_ids {
+                insert_ingredient.execute(params![recipe_id, ingredient_id])?;
+            }
+        }
+    }
+    tx.commit()
+}
+
+/// One `recipes` row as stored — JSON columns still raw strings, `source_type`
+/// still the raw stringified enum. `services::craft` deserializes these back
+/// into `recipe::NormalizedRecipe`; this module stays free of a `recipe::`
+/// dependency either direction, matching `RecipeRow` above.
+pub struct StoredRecipeRow {
+    pub output_id: String,
+    pub output_count: i32,
+    pub source_type: String,
+    pub source_file: String,
+    pub grid_json: Option<String>,
+    pub inputs_json: String,
+    pub coins_cost: Option<i64>,
+    pub duration_secs: Option<i32>,
+    pub drop_chance: Option<String>,
+}
+
+/// Every recipe that produces `output_id` — the single indexed lookup
+/// `recipes.idx_recipes_output` exists for (RECIPES_REBUILD.md §3.2
+/// `get_recipes`). Unordered; ranking by resolved cost is a service-layer
+/// concern, not a DB one.
+pub fn recipes_for_output(
+    conn: &Connection,
+    output_id: &str,
+) -> rusqlite::Result<Vec<StoredRecipeRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT output_id, output_count, source_type, source_file, grid_json, inputs_json, coins_cost, duration_secs, drop_chance
+         FROM recipes WHERE output_id = ?1",
+    )?;
+    let rows = stmt
+        .query_map(params![output_id], |row| {
+            Ok(StoredRecipeRow {
+                output_id: row.get(0)?,
+                output_count: row.get(1)?,
+                source_type: row.get(2)?,
+                source_file: row.get(3)?,
+                grid_json: row.get(4)?,
+                inputs_json: row.get(5)?,
+                coins_cost: row.get(6)?,
+                duration_secs: row.get(7)?,
+                drop_chance: row.get(8)?,
+            })
+        })?
+        .collect();
+    rows
+}
+
 // --- item icons (ingest::icons) -------------------------------------------
 
 /// `(id, raw_json)` for every item with no `item_icons` row yet — the

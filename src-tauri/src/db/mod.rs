@@ -23,9 +23,14 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0003_auctions",
         include_str!("migrations/0003_auctions.sql"),
     ),
+    ("0004_recipes", include_str!("migrations/0004_recipes.sql")),
     (
         "0005_item_icons",
         include_str!("migrations/0005_item_icons.sql"),
+    ),
+    (
+        "0006_recipes_rebuild",
+        include_str!("migrations/0006_recipes_rebuild.sql"),
     ),
 ];
 
@@ -35,6 +40,14 @@ pub fn init(db_path: &Path) -> rusqlite::Result<Db> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     run_migrations(&conn)?;
     Ok(Db(Mutex::new(conn)))
+}
+
+/// In-memory, fully-migrated connection for service-layer unit tests.
+#[cfg(test)]
+pub(crate) fn open_test_db() -> Connection {
+    let conn = Connection::open_in_memory().expect("open in-memory sqlite");
+    run_migrations(&conn).expect("run migrations on test db");
+    conn
 }
 
 fn run_migrations(conn: &Connection) -> rusqlite::Result<()> {

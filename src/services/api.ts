@@ -5,13 +5,16 @@
 // need to know about the wire format.
 import { commands } from "./bindings";
 
-type CommandResult<T, E> = { status: "ok"; data: T } | { status: "error"; error: E };
+type CommandResult<T, E> =
+  { status: "ok"; data: T } | { status: "error"; error: E };
 
 async function unwrap<T, E>(promise: Promise<CommandResult<T, E>>): Promise<T> {
   const result = await promise;
   if (result.status === "error") {
     const message =
-      typeof result.error === "string" ? result.error : JSON.stringify(result.error);
+      typeof result.error === "string"
+        ? result.error
+        : JSON.stringify(result.error);
     throw new Error(message);
   }
   return result.data;
@@ -26,14 +29,29 @@ export const api = {
   setDefaultIgn: (ign: string) => unwrap(commands.setDefaultIgn(ign)),
   getPanelLayout: () => unwrap(commands.getPanelLayout()),
   setPanelLayout: (layout: Record<string, number>) =>
-    unwrap(commands.setPanelLayout(layout as Parameters<typeof commands.setPanelLayout>[0])),
+    unwrap(
+      commands.setPanelLayout(
+        layout as Parameters<typeof commands.setPanelLayout>[0],
+      ),
+    ),
   getRecentLogs: (maxLines: number) => unwrap(commands.getRecentLogs(maxLines)),
-  getBazaarProduct: (productId: string) => unwrap(commands.getBazaarProduct(productId)),
-  searchBazaar: (query: string, limit: number) => unwrap(commands.searchBazaar(query, limit)),
-  getBazaarHistory: (productId: string, interval: BazaarInterval, from: number, to: number) =>
-    unwrap(commands.getBazaarHistory(productId, interval, from, to)),
+  getBazaarProduct: (productId: string) =>
+    unwrap(commands.getBazaarProduct(productId)),
+  searchBazaar: (query: string, limit: number) =>
+    unwrap(commands.searchBazaar(query, limit)),
+  getBazaarHistory: (
+    productId: string,
+    interval: BazaarInterval,
+    from: number,
+    to: number,
+  ) => unwrap(commands.getBazaarHistory(productId, interval, from, to)),
   getBazaarSpreads: (minVolume: number, limit: number) =>
     unwrap(commands.getBazaarSpreads(minVolume, limit)),
+  getRecipeTree: (itemId: string, depth: number) =>
+    unwrap(commands.getRecipeTree(itemId, depth)),
+  getRecipeUses: (itemId: string) => unwrap(commands.getRecipeUses(itemId)),
+  searchRecipeItems: (query: string, limit: number) =>
+    unwrap(commands.searchRecipeItems(query, limit)),
 };
 
 export type BazaarInterval = "5m" | "1h" | "1d";

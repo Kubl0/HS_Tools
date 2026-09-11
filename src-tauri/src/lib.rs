@@ -2,6 +2,7 @@ mod commands;
 mod db;
 mod ingest;
 mod logs;
+mod recipe;
 mod services;
 mod settings;
 
@@ -46,6 +47,9 @@ pub fn run() {
         commands::get_lowest_bin,
         commands::get_sale_history,
         commands::get_auction_stats,
+        commands::get_recipe_tree,
+        commands::get_recipe_uses,
+        commands::search_recipe_items,
     ]);
 
     #[cfg(debug_assertions)]

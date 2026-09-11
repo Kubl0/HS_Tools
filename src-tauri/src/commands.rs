@@ -5,6 +5,7 @@ use crate::db::{queries, Db};
 use crate::logs::{self, LogDir};
 use crate::services::auctions;
 use crate::services::bazaar;
+use crate::services::craft;
 use crate::settings;
 
 const PANEL_LAYOUT_META_KEY: &str = "panel_layout";
@@ -151,4 +152,36 @@ pub fn get_auction_stats(
 ) -> Result<auctions::AuctionStats, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     auctions::get_auction_stats(&conn, &item_id, days as i64).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_recipe_tree(
+    db: State<'_, Db>,
+    item_id: String,
+    depth: u32,
+) -> Result<Option<craft::RecipeNode>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    craft::get_recipe_tree(&conn, &item_id, depth).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_recipe_uses(
+    db: State<'_, Db>,
+    item_id: String,
+) -> Result<Vec<craft::ItemSummary>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    craft::get_recipe_uses(&conn, &item_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn search_recipe_items(
+    db: State<'_, Db>,
+    query: String,
+    limit: u32,
+) -> Result<Vec<craft::ItemSummary>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    craft::search_recipe_items(&conn, &query, limit as usize).map_err(|e| e.to_string())
 }

@@ -314,6 +314,21 @@ resolve to one representative variant, not the exact live state. A smaller resid
 items(id TEXT PK, name TEXT, tier TEXT, category TEXT,
       npc_sell REAL, recipe_json TEXT, raw_json TEXT, updated_at INTEGER);
 
+-- recipe index (RECIPES_REBUILD.md), keyed by what each entry *produces*
+-- rather than which NEU-REPO file it was found in — a recipe's output_id
+-- need not match its source_file (RECIPES_REBUILD.md §1 root cause B).
+-- Rebuilt from scratch on every NEU-REPO sync.
+recipes(id INTEGER PK, output_id TEXT, output_count INTEGER,
+      source_type TEXT, source_file TEXT, grid_json TEXT, inputs_json TEXT,
+      coins_cost INTEGER, duration_secs INTEGER, drop_chance TEXT);
+CREATE INDEX idx_recipes_output ON recipes(output_id);
+
+-- reverse index, derived from inputs_json at insert time: which recipes
+-- consume a given ingredient.
+recipe_ingredients(recipe_id INTEGER, ingredient_id TEXT,
+      PRIMARY KEY(recipe_id, ingredient_id));
+CREATE INDEX idx_ringr_ingredient ON recipe_ingredients(ingredient_id);
+
 -- icon cache index (§3.6). icon_path is an absolute filesystem path under
 -- <app_data_dir>/icons/, NULL when status = 'unavailable'. The files
 -- themselves live on disk, not as DB blobs, so they can be served straight
@@ -417,7 +432,7 @@ get_item(item_id) -> ItemDetail                          // incl. recipe
 get_craft_cost(item_id, depth) -> CraftBreakdown         // recursive, cheapest source
                                                           // per ingredient (bz vs BIN vs npc)
 compare_craft_vs_buy(item_id) -> CraftVerdict
-get_recipe(item_id, depth) -> RecipeTree                 // structure + costs, collapsible
+get_recipe_tree(item_id, depth) -> RecipeTree             // structure + costs, collapsible
 get_recipe_uses(item_id) -> Vec<ItemSummary>             // reverse lookup: what needs this
 
 // forge
@@ -542,14 +557,49 @@ build the full valuation engine and `nbt.rs` on top of this decode, not
 re-derive item identification from scratch.**
 
 **M2b — Recipes**
-- [ ] `get_recipe(item_id, depth)` — recipe tree from NEU-REPO, collapsible nodes, each node
-      annotated with current cheapest acquisition cost
-- [ ] `get_recipe_uses(item_id)` — reverse index built once at NEU-REPO ingest. Answers
+
+Rebuilt per `docs/RECIPES_REBUILD.md` (the original `recipe`/producer-indexed design under-
+counted recipes — see that doc §1). **All 8 acceptance criteria in that doc's §6 are met**:
+AC1 (coverage = 4448), AC2 (`AMBER_POWER_SCROLL` singular-key regression guard), AC3 (`WHEAT`
+resolves across 3 source files), AC4 (one example per source type renders), AC5
+(`MOSQUITO;4` pet-id round-trip), AC7 (a repeated ingredient across grid cells stays one entry
+per cell, never merged), and AC8 (a drop route never outranks a purchasable one) each have a
+dedicated unit test — `recipe.rs`, `craft.rs` (AC7 specifically has one in each), or
+`neu_repo.rs`. AC6 (empty state) has no unit test — it's pure UI-rendering behavior, which this
+project doesn't require test coverage for. All of AC1-5,7,8 were additionally confirmed live
+via CDP screenshots against the running app, alongside AC6: `ENCHANTED_REDSTONE` (grid, 2
+routes, 5 duplicate cells shown separately — AC7), `Advent Calendar Display` (explicit
+empty-state message, not a blank panel — AC6), `Blaze Powder` (grid wins over a cheaper
+non-grid NPC route, picker switches cleanly), and `Abiphone Basic` (source-list state, "Buy
+from Alda — 5.0K coins").
+
+- [x] `get_recipe_tree(item_id, depth)` (renamed from `get_recipe` during the UI-states pass
+      — frontend bindings/call sites updated, no stale `get_recipe` references remain) —
+      recipe tree from NEU-REPO, collapsible nodes, each node annotated with current
+      cheapest acquisition cost
+- [x] `get_recipe_uses(item_id)` — reverse index built once at NEU-REPO ingest. Answers
       "I have 40 enchanted redstone, what's it good for"
-- [ ] Recipe panel: tree view, cost toggle, click-through to any node's own recipe
-- [ ] Palette: `recipe <item>`, `uses <item>`
-- [ ] Handle recipe cycles and multi-recipe items (some things have several routes — show
+- [x] Recipe panel: tree view, cost toggle, click-through to any node's own recipe
+- [x] Top-level view for a `crafting`-type recipe is the literal 3x3 crafting grid, not the
+      tree: one cell per grid slot (A1-C3), each showing its ingredient and cost, empty
+      cells rendered empty — duplicate items across cells (e.g. redstone in 5 cells) shown
+      per-cell, not merged into one summed row. The cost tree expands from a cell for
+      multi-step ingredients. Only the currently-focused item's own recipe gets the grid;
+      forge/trade/katgrade/npc_shop recipes have no cell geometry and keep the plain list,
+      and nested ingredients (reached by expanding rather than navigating) also stay list
+      form even when their own recipe is also type `crafting`. Three explicit panel states
+      (has a crafting route / obtainable but not craftable / no known recipe) per
+      RECIPES_REBUILD.md §4 — verified live: `ENCHANTED_REDSTONE` (grid, 2 routes, 5
+      duplicate cells), `Blaze Powder` (grid defaults over a cheaper non-grid NPC route,
+      picker switches cleanly between them), `Abiphone Basic` (source-list state, "Buy from
+      Alda — 5.0K coins"), `Advent Calendar Display` (empty state, explicit message).
+- [x] Palette: `recipe <item>`, `uses <item>`
+- [x] Handle recipe cycles and multi-recipe items (some things have several routes — show
       all, rank by cost)
+- [x] Grid cells are actual squares (CSS `aspect-ratio: 1/1`), each showing the item's cached
+      icon (§3.6) alongside its cost — icon resolution itself is ingest-side infrastructure
+      (`ingest::icons`, `item_icons` table, §4), not scoped to M2b; the item inspector (M4)
+      reads the same cache.
 
 **M2c — Forge profits**
 - [ ] `forge_recipes` seed data: inputs, output, base duration, HOTM unlock level.
