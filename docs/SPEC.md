@@ -632,8 +632,8 @@ from Alda — 5.0K coins").
 ### M3 — Wiki
 - [x] MediaWiki client for both wikis, 7-day HTML cache
 - [x] Services: `search_wiki`, `get_wiki_article`
-- [ ] Wiki panel: search, article render, sanitize, in-panel link navigation, back/forward
-- [ ] Palette: `wiki <query>`
+- [x] Wiki panel: search, article render, sanitize, in-panel link navigation, back/forward
+- [x] Palette: `wiki <query>`
 
 **M3b — embedded external tools**
 - [ ] Generic `WebviewPanel` component: external URL in a Tauri webview, with back/forward,

@@ -16,8 +16,14 @@ import { useUiStore } from "@/store/uiStore";
 const BAZAAR_PREFIX = /^bz(?:\s+(.*))?$/i;
 const RECIPE_PREFIX = /^recipe(?:\s+(.*))?$/i;
 const USES_PREFIX = /^uses(?:\s+(.*))?$/i;
+const WIKI_PREFIX = /^wiki(?:\s+(.*))?$/i;
 const BAZAAR_PALETTE_LIMIT = 20;
 const RECIPE_PALETTE_LIMIT = 20;
+const WIKI_PALETTE_LIMIT = 10;
+// Unlike bazaar/recipe, a wiki search is a live request to an external site
+// rather than a local DB lookup -- debounce it so typing doesn't fire a
+// request per keystroke.
+const WIKI_DEBOUNCE_MS = 250;
 
 export function CommandPalette() {
   const [search, setSearch] = useState("");
@@ -26,6 +32,7 @@ export function CommandPalette() {
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
   const setSelectedBazaarProductId = useUiStore((s) => s.setSelectedBazaarProductId);
   const setRecipeNavTarget = useUiStore((s) => s.setRecipeNavTarget);
+  const setWikiNavTarget = useUiStore((s) => s.setWikiNavTarget);
 
   const bazaarQuery = search.match(BAZAAR_PREFIX)?.[1] ?? null;
   const inBazaarMode = bazaarQuery !== null;
@@ -36,7 +43,15 @@ export function CommandPalette() {
   const inUsesMode = usesQuery !== null;
   const recipeItemQuery = recipeQuery ?? usesQuery;
 
-  const inSpecialMode = inBazaarMode || inRecipeMode || inUsesMode;
+  const wikiQuery = search.match(WIKI_PREFIX)?.[1] ?? null;
+  const inWikiMode = wikiQuery !== null;
+  const [debouncedWikiQuery, setDebouncedWikiQuery] = useState<string | null>(null);
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedWikiQuery(wikiQuery), WIKI_DEBOUNCE_MS);
+    return () => clearTimeout(timeout);
+  }, [wikiQuery]);
+
+  const inSpecialMode = inBazaarMode || inRecipeMode || inUsesMode || inWikiMode;
 
   const { data: bazaarResults } = useQuery({
     queryKey: ["palette-bazaar-search", bazaarQuery],
@@ -48,6 +63,12 @@ export function CommandPalette() {
     queryKey: ["palette-recipe-item-search", recipeItemQuery],
     queryFn: () => api.searchRecipeItems(recipeItemQuery ?? "", RECIPE_PALETTE_LIMIT),
     enabled: inRecipeMode || inUsesMode,
+  });
+
+  const { data: wikiResults } = useQuery({
+    queryKey: ["palette-wiki-search", debouncedWikiQuery],
+    queryFn: () => api.searchWiki(debouncedWikiQuery ?? "", WIKI_PALETTE_LIMIT),
+    enabled: inWikiMode && (debouncedWikiQuery ?? "").trim().length > 0,
   });
 
   useEffect(() => {
@@ -74,7 +95,7 @@ export function CommandPalette() {
     <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen}>
       <Command shouldFilter={!inSpecialMode}>
         <CommandInput
-          placeholder="Type a command, 'bz <item>', 'recipe <item>', or 'uses <item>'..."
+          placeholder="Type a command, 'bz <item>', 'recipe <item>', 'uses <item>', or 'wiki <query>'..."
           value={search}
           onValueChange={setSearch}
         />
@@ -114,6 +135,24 @@ export function CommandPalette() {
                   }
                 >
                   <span>{r.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {inWikiMode && (
+            <CommandGroup heading="Wiki">
+              {(wikiResults ?? []).map((r) => (
+                <CommandItem
+                  key={`${r.source}:${r.title}`}
+                  value={`${r.source}:${r.title}`}
+                  onSelect={() =>
+                    runCommand(() => setWikiNavTarget({ source: r.source, title: r.title }))
+                  }
+                >
+                  <span className="truncate">{r.title}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    {r.source_label}
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>

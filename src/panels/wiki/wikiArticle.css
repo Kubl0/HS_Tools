@@ -1,0 +1,82 @@
+/* Baseline readability for raw MediaWiki article HTML (docs/SPEC.md §8 M3).
+   Neither wiki's own stylesheet is loaded, so without this the content is
+   unstyled. Scoped to .wiki-article; kept intentionally light -- a real
+   visual pass happens in M3.5. */
+
+.wiki-article h1,
+.wiki-article h2,
+.wiki-article h3,
+.wiki-article h4 {
+  font-weight: 600;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.2em;
+}
+
+.wiki-article h1:first-child,
+.wiki-article h2:first-child,
+.wiki-article h3:first-child {
+  margin-top: 0;
+}
+
+.wiki-article p {
+  margin: 0.6em 0;
+  line-height: 1.5;
+}
+
+.wiki-article a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.wiki-article ul,
+.wiki-article ol {
+  margin: 0.5em 0;
+  padding-inline-start: 1.5em;
+}
+
+.wiki-article table {
+  border-collapse: collapse;
+  margin: 0.75em 0;
+  max-width: 100%;
+}
+
+.wiki-article th,
+.wiki-article td {
+  border: 1px solid var(--border);
+  padding: 0.35em 0.6em;
+  text-align: left;
+  vertical-align: top;
+}
+
+.wiki-article img {
+  max-width: 100%;
+  height: auto;
+}
+
+.wiki-article figure {
+  margin: 0.75em 0;
+}
+
+.wiki-article figcaption {
+  color: var(--muted-foreground);
+  font-size: 0.85em;
+}
+
+.wiki-article code,
+.wiki-article pre {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  background: var(--muted);
+  border-radius: var(--radius-sm);
+  padding: 0.1em 0.3em;
+}
+
+.wiki-article blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75em;
+  color: var(--muted-foreground);
+  margin: 0.6em 0;
+}

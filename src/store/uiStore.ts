@@ -11,11 +11,20 @@ interface UiState {
   /** Set by the `recipe <item>` / `uses <item>` palette commands. */
   recipeNavTarget: RecipeNavTarget | null;
   setRecipeNavTarget: (target: RecipeNavTarget | null) => void;
+  /** Set by the `wiki <query>` palette command when the user picks a
+   * search hit; the Wiki panel pushes it onto its own back/forward stack. */
+  wikiNavTarget: WikiNavTarget | null;
+  setWikiNavTarget: (target: WikiNavTarget | null) => void;
 }
 
 export interface RecipeNavTarget {
   itemId: string;
   tab: "recipe" | "uses";
+}
+
+export interface WikiNavTarget {
+  source: string;
+  title: string;
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -27,4 +36,6 @@ export const useUiStore = create<UiState>((set) => ({
   setSelectedBazaarProductId: (productId) => set({ selectedBazaarProductId: productId }),
   recipeNavTarget: null,
   setRecipeNavTarget: (target) => set({ recipeNavTarget: target }),
+  wikiNavTarget: null,
+  setWikiNavTarget: (target) => set({ wikiNavTarget: target }),
 }));

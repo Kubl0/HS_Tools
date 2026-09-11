@@ -52,6 +52,10 @@ export const api = {
   getRecipeUses: (itemId: string) => unwrap(commands.getRecipeUses(itemId)),
   searchRecipeItems: (query: string, limit: number) =>
     unwrap(commands.searchRecipeItems(query, limit)),
+  searchWiki: (query: string, limit: number) =>
+    unwrap(commands.searchWiki(query, limit)),
+  getWikiArticle: (source: string, title: string) =>
+    unwrap(commands.getWikiArticle(source, title)),
 };
 
 export type BazaarInterval = "5m" | "1h" | "1d";
