@@ -4,6 +4,7 @@ import { EXTERNAL_TOOLS } from "@/panels/external/externalTools";
 import { ForgePanel } from "@/panels/forge/ForgePanel";
 import { LogViewerPanel } from "@/panels/logs/LogViewerPanel";
 import { RecipePanel } from "@/panels/recipe/RecipePanel";
+import { TimersPanel } from "@/panels/timers/TimersPanel";
 import { WikiPanel } from "@/panels/wiki/WikiPanel";
 
 export interface PanelDefinition {
@@ -28,6 +29,7 @@ export const PANEL_REGISTRY: PanelDefinition[] = [
   { id: "recipe", title: "Recipes", component: RecipePanel },
   { id: "forge", title: "Forge", component: ForgePanel },
   { id: "wiki", title: "Wiki", component: WikiPanel },
+  { id: "timers", title: "Timers", component: TimersPanel },
   ...externalToolPanels,
   { id: "logs", title: "Logs", component: LogViewerPanel },
 ];

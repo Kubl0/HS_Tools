@@ -828,9 +828,63 @@ documented above.
 - [x] Timers persist across restarts (recompute from `target_at`, never from elapsed
       process time — the app will be closed most of the time)
 - [x] OS notifications on fire, with configurable lead time
-- [ ] Timer panel: active list with live countdowns, upcoming calendar events alongside
-- [ ] Optional: compact always-on-top timer strip (reuses the M6 overlay window)
-- [ ] Palette: `timer 45m cookie`, `timers`, `events`
+- [x] Timer panel: active list with live countdowns, upcoming calendar events alongside
+- [ ] Optional: compact always-on-top timer strip (reuses the M6 overlay window) — skipped,
+      genuinely optional and depends on the M6 overlay window, which doesn't exist yet
+- [x] Palette: `timer 45m cookie`, `timers`, `events`
+
+**M3c implementation notes:**
+- SkyBlock Epoch, day/month/year lengths, and the tick ratio were pulled directly from
+  hypixel-skyblock.fandom.com/wiki/Time_Systems (fetched live, not recalled from memory) rather
+  than assumed: Epoch = Early Spring 1, Year 1, 00:00 = unix `1560275700`; 1 SkyBlock day = 24
+  SkyBlock hours = 1200 real seconds (20 real minutes); 1 SkyBlock month = 31 SkyBlock days; 1
+  SkyBlock year = 12 months = 372 SkyBlock days. All in `services/calendar.rs`, called out as
+  load-bearing constants in a module-level comment.
+- All 8 calendar events' schedules (`src-tauri/config/calendar_events.json`) were derived from a
+  direct wikitext read of the Dark Auction, Jacob's Farming Contest, Bank, Traveling Zoo, and
+  Mayor Election pages (each has a `{{LiveCountdownBox}}` template encoding its exact cycle) plus
+  the Calendar and Events page's event table, not guessed from vague prose. Each row's `note`
+  field documents the derivation and cites its source page + `verified_at` date. Modeled as a
+  uniform `{anchor_sb_day_of_epoch, interval_sb_days, duration_sb_days}` rule rather than per-event
+  special-casing — `services::calendar::next_occurrence` is the one function that turns any rule
+  into a concrete start/end time, shared by `list_upcoming_events` and the notification sweep.
+  Cross-checked live in the running app: Dark Auction and Jacob's Contest (same 3-SkyBlock-day/
+  1-real-hour cadence, offset by 1 day) showed mutually consistent countdowns, and Bank Interest
+  (every 93 SkyBlock days) and Traveling Zoo (every 186 SkyBlock days, i.e. every *other* Bank
+  Interest cycle) showed identical countdowns at the moment they coincide -- exactly as the
+  wiki-derived rule math predicts, not a coincidence or a bug.
+- `calendar_events` is upserted from the checked-in config on every startup (`ingest::calendar::
+  seed`), preserving each row's `enabled` flag across re-seeds -- a config update (or the app
+  just restarting) must never silently re-enable an event the user turned off. A separate
+  `list_calendar_events` (all 8 rows, enabled or not) backs the settings/toggle UI;
+  `list_upcoming_events` (the SPEC-specified service, also used by the notification sweep)
+  deliberately hides disabled rows, which would otherwise make a disabled event's own toggle
+  impossible to find again.
+- Timers store only `target_at` (never elapsed process time); `ingest::timers`' 15s sweep is the
+  only place that compares it against "now", fires an OS notification (`tauri-plugin-notification`,
+  looked up via Context7 rather than memory), and either re-arms a repeating timer for its next
+  cycle or deactivates a one-shot one. Calendar-event lead-time notifications are deduplicated by
+  an in-memory `(event id, occurrence start)` set rather than a DB column -- simpler, at the cost
+  of a possible duplicate notification around an app restart, which is an acceptable tradeoff for
+  a "heads up" notification (unlike a timer's own notification, which must never be silently
+  skipped).
+- `create_forge_timer` reuses `services::forge::get_forge_profit`'s already-quick-forge-adjusted
+  `duration_secs` rather than recomputing it — the same number the Forge panel shows. Wired into
+  the Forge panel as a small timer-icon button per row.
+- Verified live via CDP against the real running app (not a mock): the clock showed a real,
+  correctly-computed SkyBlock date; all 8 events rendered with correct names and internally
+  consistent countdowns (see above); a manual timer created via the panel form counted down and
+  correctly disappeared from the active list once it fired (one-shot, no repeat); the cancel
+  button removed a timer immediately; toggling a calendar event off showed "—" and hid its
+  countdown, and toggling it back on recomputed a fresh occurrence; the Forge panel's new
+  timer button created a running forge timer with the right duration; the palette's
+  `timer 12s <label>` flow (opened via a real Ctrl+K key event) rendered a
+  "Start timer: … (12s)" item that created the timer on select; and the `timers`/`events`
+  general palette commands correctly bumped the panel's focus/flash state.
+- One real bug found via the CDP pass (not caught by `tsc`): the timer/event row labels used
+  `flex-1 truncate` without `min-w-0`, which doesn't reliably constrain a flex child's width in
+  Chromium -- long event names rendered as a single truncated letter at some panel widths. Fixed
+  by adding `min-w-0` alongside `flex-1` on both label spans.
 
 ### M3.5 — Navigation redesign & visual design pass
 

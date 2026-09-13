@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Flame, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, Flame, Timer, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -126,6 +127,12 @@ export function ForgePanel() {
     };
   });
 
+  function handleStartForgeTimer(recipeId: string) {
+    api.createForgeTimer(recipeId, quickForgeLevel).then(() => {
+      queryClient.invalidateQueries({ queryKey: ["timers"] });
+    });
+  }
+
   const slots = typeof slotCount === "number" ? slotCount : 0;
   const startNow = rows.slice(0, Math.max(slots, 0));
   const anyUnverified = rows.some((r) => !r.durationVerified);
@@ -213,19 +220,20 @@ export function ForgePanel() {
               <th className="px-2 py-1.5 text-right font-medium">Margin (instant / order)</th>
               <th className="px-2 py-1.5 text-right font-medium">Coins/hr (instant / order)</th>
               <th className="px-2 py-1.5 text-right font-medium">HotM</th>
+              <th className="px-2 py-1.5 text-right font-medium"></th>
             </tr>
           </thead>
           <tbody>
             {ranked.isLoading && (
               <tr>
-                <td colSpan={7} className="px-2 py-4 text-center text-muted-foreground">
+                <td colSpan={8} className="px-2 py-4 text-center text-muted-foreground">
                   Loading...
                 </td>
               </tr>
             )}
             {!ranked.isLoading && rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-2 py-4 text-center text-muted-foreground">
+                <td colSpan={8} className="px-2 py-4 text-center text-muted-foreground">
                   No forge recipes yet -- run a NEU-REPO sync.
                 </td>
               </tr>
@@ -294,10 +302,23 @@ export function ForgePanel() {
                         "—"
                       )}
                     </td>
+                    <td className="px-2 py-1 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        title="Start a timer for this recipe"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleStartForgeTimer(row.recipeId);
+                        }}
+                      >
+                        <Timer className="size-3.5" />
+                      </Button>
+                    </td>
                   </tr>
                   {expanded && (
                     <tr className="border-b border-border/50 bg-muted/10">
-                      <td colSpan={7} className="px-4 py-2">
+                      <td colSpan={8} className="px-4 py-2">
                         {row.inputs.length === 0 ? (
                           <span className="text-muted-foreground">No ingredients listed.</span>
                         ) : (

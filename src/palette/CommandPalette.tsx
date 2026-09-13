@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Globe, Settings } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CalendarClock, Globe, Settings, Timer as TimerIcon } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -11,6 +11,8 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { EXTERNAL_TOOLS } from "@/panels/external/externalTools";
+import { parseLeadingDuration } from "@/panels/timers/parseDuration";
+import { formatDuration } from "@/panels/forge/format";
 import { api } from "@/services/api";
 import { useUiStore } from "@/store/uiStore";
 
@@ -25,6 +27,7 @@ const RECIPE_PREFIX = /^recipe(?:\s+(.*))?$/i;
 const USES_PREFIX = /^uses(?:\s+(.*))?$/i;
 const FORGE_PREFIX = /^forge(?:\s+(.*))?$/i;
 const WIKI_PREFIX = /^wiki(?:\s+(.*))?$/i;
+const TIMER_PREFIX = /^timer\s+(.+)$/i;
 const BAZAAR_PALETTE_LIMIT = 20;
 const RECIPE_PALETTE_LIMIT = 20;
 const FORGE_PALETTE_LIMIT = 20;
@@ -35,6 +38,7 @@ const WIKI_PALETTE_LIMIT = 10;
 const WIKI_DEBOUNCE_MS = 250;
 
 export function CommandPalette() {
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const paletteOpen = useUiStore((s) => s.paletteOpen);
   const setPaletteOpen = useUiStore((s) => s.setPaletteOpen);
@@ -44,6 +48,7 @@ export function CommandPalette() {
   const setForgeNavTarget = useUiStore((s) => s.setForgeNavTarget);
   const setWikiNavTarget = useUiStore((s) => s.setWikiNavTarget);
   const setExternalToolNavTarget = useUiStore((s) => s.setExternalToolNavTarget);
+  const bumpTimersFocus = useUiStore((s) => s.bumpTimersFocus);
 
   const bazaarQuery = search.match(BAZAAR_PREFIX)?.[1] ?? null;
   const inBazaarMode = bazaarQuery !== null;
@@ -65,7 +70,12 @@ export function CommandPalette() {
     return () => clearTimeout(timeout);
   }, [wikiQuery]);
 
-  const inSpecialMode = inBazaarMode || inRecipeMode || inUsesMode || inForgeMode || inWikiMode;
+  const timerSpec = search.match(TIMER_PREFIX)?.[1] ?? null;
+  const parsedTimer = timerSpec !== null ? parseLeadingDuration(timerSpec) : null;
+  const inTimerMode = timerSpec !== null;
+
+  const inSpecialMode =
+    inBazaarMode || inRecipeMode || inUsesMode || inForgeMode || inWikiMode || inTimerMode;
 
   const { data: bazaarResults } = useQuery({
     queryKey: ["palette-bazaar-search", bazaarQuery],
@@ -123,7 +133,7 @@ export function CommandPalette() {
     <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen}>
       <Command shouldFilter={!inSpecialMode}>
         <CommandInput
-          placeholder="Type a command, 'bz <item>', 'recipe <item>', 'uses <item>', 'forge <item>', or 'wiki <query>'..."
+          placeholder="Type a command, 'bz <item>', 'recipe <item>', 'forge <item>', 'wiki <query>', or 'timer 45m <label>'..."
           value={search}
           onValueChange={setSearch}
         />
@@ -134,6 +144,14 @@ export function CommandPalette() {
               <CommandItem onSelect={() => runCommand(() => setSettingsOpen(true))}>
                 <Settings />
                 <span>Settings</span>
+              </CommandItem>
+              <CommandItem value="timers" onSelect={() => runCommand(bumpTimersFocus)}>
+                <TimerIcon />
+                <span>Timers</span>
+              </CommandItem>
+              <CommandItem value="events" onSelect={() => runCommand(bumpTimersFocus)}>
+                <CalendarClock />
+                <span>Upcoming events</span>
               </CommandItem>
             </CommandGroup>
           )}
@@ -199,6 +217,31 @@ export function CommandPalette() {
                   <span>{r.output_name}</span>
                 </CommandItem>
               ))}
+            </CommandGroup>
+          )}
+          {inTimerMode && (
+            <CommandGroup heading="Timer">
+              {parsedTimer && parsedTimer.rest ? (
+                <CommandItem
+                  value={`start-timer:${timerSpec}`}
+                  onSelect={() =>
+                    runCommand(() => {
+                      api
+                        .createTimer(parsedTimer.rest, parsedTimer.seconds, null, null, true)
+                        .then(() => queryClient.invalidateQueries({ queryKey: ["timers"] }));
+                    })
+                  }
+                >
+                  <TimerIcon />
+                  <span>
+                    Start timer: {parsedTimer.rest} ({formatDuration(parsedTimer.seconds)})
+                  </span>
+                </CommandItem>
+              ) : (
+                <div className="px-2 py-1.5 text-sm text-muted-foreground">
+                  {'Type a duration and a label, e.g. "timer 45m cookie".'}
+                </div>
+              )}
             </CommandGroup>
           )}
           {inWikiMode && (

@@ -63,6 +63,23 @@ export const api = {
     unwrap(commands.searchWiki(query, limit)),
   getWikiArticle: (source: string, title: string) =>
     unwrap(commands.getWikiArticle(source, title)),
+  getSkyblockTime: () => commands.getSkyblockTime(),
+  listUpcomingEvents: (withinHours: number) =>
+    unwrap(commands.listUpcomingEvents(withinHours)),
+  listCalendarEvents: () => unwrap(commands.listCalendarEvents()),
+  setCalendarEventEnabled: (id: string, enabled: boolean) =>
+    unwrap(commands.setCalendarEventEnabled(id, enabled)),
+  listTimers: () => unwrap(commands.listTimers()),
+  createTimer: (
+    label: string,
+    durationSecs: number | null,
+    targetAt: number | null,
+    repeatSecs: number | null,
+    notify: boolean,
+  ) => unwrap(commands.createTimer(label, durationSecs, targetAt, repeatSecs, notify)),
+  createForgeTimer: (recipeId: string, quickForgeLevel: number) =>
+    unwrap(commands.createForgeTimer(recipeId, quickForgeLevel)),
+  cancelTimer: (id: number) => unwrap(commands.cancelTimer(id)),
 };
 
 export type BazaarInterval = "5m" | "1h" | "1d";

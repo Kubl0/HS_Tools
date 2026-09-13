@@ -23,6 +23,12 @@ interface UiState {
    * the matching ExternalToolPanel (by panelId) navigates its iframe. */
   externalToolNavTarget: ExternalToolNavTarget | null;
   setExternalToolNavTarget: (target: ExternalToolNavTarget | null) => void;
+  /** Bumped by the `timers`/`events` palette commands -- every panel is
+   * already visible side by side (no panel-switcher exists yet, see
+   * docs/SPEC.md M3.5), so this just gives the Timers panel something to
+   * scroll into view / flash rather than a true "open panel" action. */
+  timersFocusTick: number;
+  bumpTimersFocus: () => void;
 }
 
 export interface RecipeNavTarget {
@@ -55,4 +61,6 @@ export const useUiStore = create<UiState>((set) => ({
   setWikiNavTarget: (target) => set({ wikiNavTarget: target }),
   externalToolNavTarget: null,
   setExternalToolNavTarget: (target) => set({ externalToolNavTarget: target }),
+  timersFocusTick: 0,
+  bumpTimersFocus: () => set((s) => ({ timersFocusTick: s.timersFocusTick + 1 })),
 }));
