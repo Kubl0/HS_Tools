@@ -1,0 +1,22 @@
+# Pins the MSVC linker to Build Tools for Visual Studio 2026 (see
+# docs/SPEC.md §9). This machine's persisted *User*-level LIB/INCLUDE/PATH
+# environment variables are hardcoded to the older VS2019 Build Tools
+# toolset (MSVC 14.29.30133) from an earlier manual setup, and that pollution
+# survives even inside a freshly-run VS2026 `vcvarsall.bat` (confirmed: LIB/
+# INCLUDE there still resolved to the VS2019 paths verbatim). Left alone,
+# `link.exe` resolves via PATH to the VS2019 linker, which produces a
+# `cargo test` harness binary that fails to launch at all
+# (STATUS_ENTRYPOINT_NOT_FOUND) -- `cargo build`/`cargo run` happened to work
+# regardless, which is what made this easy to miss for a while.
+#
+# Only the *linker* needs pinning: MSVC maintains binary compatibility across
+# v14x toolset versions, so object files from whichever `cl.exe` currently
+# resolves (still VS2019's, same persisted-env reason) link fine against the
+# newer linker -- no need to fight the polluted INCLUDE path too.
+[target.x86_64-pc-windows-msvc]
+linker = "E:/VS_2026/VC/Tools/MSVC/14.51.36231/bin/Hostx64/x64/link.exe"
+rustflags = [
+    "-C", "link-arg=/LIBPATH:E:/VS_2026/VC/Tools/MSVC/14.51.36231/lib/x64",
+    "-C", "link-arg=/LIBPATH:C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0/ucrt/x64",
+    "-C", "link-arg=/LIBPATH:C:/Program Files (x86)/Windows Kits/10/Lib/10.0.26100.0/um/x64",
+]

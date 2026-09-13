@@ -1009,13 +1009,35 @@ reasoning. Total networth is deferred to M6 and is optional.
     crate-type` in Cargo.toml doesn't fix it) and `tauri-build`'s `STATIC_VCRUNTIME`
     static-CRT-linking trick (its gating env var is unset in this environment, so that code
     path never runs).
-  - Most concrete remaining lead, not yet confirmed as root cause: a linker/compiler version
-    mismatch. `link.exe` on this machine resolves to **VS2019 Build Tools 14.29.30133**
-    (`C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\...`), while `rustc`/
-    `cargo` are a **bleeding-edge 2026-09-01 build** (rustc 1.98.1, LLVM 22.1.8) — an unusually
-    old-linker/new-compiler pairing. Try updating Build Tools before digging further.
+  - **Also ruled out, since first written here: linker/toolset version.** Build Tools for
+    Visual Studio 2026 (MSVC 14.51.36231, `E:\VS_2026`) is now installed alongside VS2019's
+    14.29.30133, with the "Desktop development with C++" workload. Getting cargo to actually
+    pick it took a project-scoped `src-tauri/.cargo/config.toml` pinning
+    `target.x86_64-pc-windows-msvc.linker` plus explicit `/LIBPATH:` rustflags for the new
+    MSVC lib dir and the Windows Kit 10.0.26100.0 `um`/`ucrt` lib dirs — this machine's
+    persisted **User-level** `LIB`/`INCLUDE`/`PATH` environment variables turned out to be
+    hardcoded to the VS2019 paths from an earlier manual setup (confirmed via
+    `[Environment]::GetEnvironmentVariable(..., "User")`), and that pollution survived even
+    inside a freshly-run VS2026 `vcvarsall.bat` — `where link.exe`/`where cl.exe` listed the
+    2026 tools first, but `LIB`/`INCLUDE` still resolved to the 2019 paths verbatim. With the
+    linker correctly pinned (confirmed via `cargo build -v` showing `-C linker=E:/VS_2026/...`
+    on every rustc invocation, and via `dumpbin /headers` on the rebuilt test binary showing
+    `14.51 linker version` and today's timestamp) and a full `cargo clean` first: **the test
+    harness fails identically** — same `STATUS_ENTRYPOINT_NOT_FOUND`, and `dumpbin /dependents`
+    shows the exact same small DLL-dependency delta against the working `sbc.exe` as before
+    (extra `userenv.dll`; missing `shlwapi.dll`, `VCRUNTIME140_1.dll`,
+    `api-ms-win-crt-convert-l1-1-0.dll`) with either linker version. A materially newer linker
+    changes nothing, so the toolset-version theory is dead — whatever's wrong is specific to
+    how this crate's *test-harness* binary gets linked differently from its `[[bin]]` target,
+    independent of which MSVC generation does the linking. The `.cargo/config.toml` is left in
+    place (harmless, `cargo build`/`clippy` both still pass with it) since it's still the newer,
+    better-supported toolset going forward — it just isn't the fix.
   - `cargo build` and `cargo run` (the actual app) are unaffected — this is specific to the
     `cargo test` harness binary shape.
+  - **Not yet tried:** comparing the actual link-time flags/manifest between the `[[bin]]` and
+    test-harness builds (e.g. via `cargo build -v`/`cargo test -v` diffed side by side) to find
+    *which* flag or embedded resource differs — the DLL-dependency delta above is the same
+    concrete, reproducible starting point for that.
 
   **Until this is fixed, the only real verification methods on this machine are `cargo build` +
   `cargo clippy --all-targets -- -D warnings` for Rust correctness, and live interactive testing
