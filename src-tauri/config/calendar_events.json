@@ -1,0 +1,90 @@
+[
+  {
+    "id": "dark_auction",
+    "name": "Dark Auction",
+    "anchor_sb_day_of_epoch": 0,
+    "interval_sb_days": 3,
+    "duration_sb_days": 0.0,
+    "notify_lead_secs": 60,
+    "source": "https://hypixel-skyblock.fandom.com/wiki/Dark_Auction",
+    "verified_at": "2026-09-13",
+    "note": "Occurs every 3 SkyBlock days (hourly in real time) at SkyBlock midnight. Anchor coincides with the SkyBlock Epoch itself (day-of-epoch 0), confirmed against the wiki's own {{LiveCountdownBox}} routine (`A[D1 ESP Y1] C[0d/3d]`)."
+  },
+  {
+    "id": "jacobs_contest",
+    "name": "Jacob's Farming Contest",
+    "anchor_sb_day_of_epoch": 1,
+    "interval_sb_days": 3,
+    "duration_sb_days": 1.0,
+    "notify_lead_secs": 60,
+    "source": "https://hypixel-skyblock.fandom.com/wiki/Jacob%27s_Farming_Contest",
+    "verified_at": "2026-09-13",
+    "note": "Every 3 SkyBlock days (1 real hour), lasting 1 SkyBlock day (20 real minutes). Offset by 1 SkyBlock day from the Dark Auction cadence -- derived from the wiki's {{LiveCountdownBox}} routine (`A[D2 ESP Y101]`), which resolves to day-of-epoch 37201, i.e. anchor mod 3 == 1."
+  },
+  {
+    "id": "bank_interest",
+    "name": "Bank Interest",
+    "anchor_sb_day_of_epoch": 0,
+    "interval_sb_days": 93,
+    "duration_sb_days": 0.0,
+    "notify_lead_secs": 300,
+    "source": "https://hypixel-skyblock.fandom.com/wiki/Bank",
+    "verified_at": "2026-09-13",
+    "note": "Paid at the end of every SkyBlock season (3 SkyBlock months = 93 SkyBlock days = 31 real hours). Season boundaries align with the Epoch, so anchor is day-of-epoch 0."
+  },
+  {
+    "id": "traveling_zoo",
+    "name": "Traveling Zoo",
+    "anchor_sb_day_of_epoch": 93,
+    "interval_sb_days": 186,
+    "duration_sb_days": 3.0,
+    "notify_lead_secs": 3600,
+    "source": "https://hypixel-skyblock.fandom.com/wiki/Traveling_Zoo",
+    "verified_at": "2026-09-13",
+    "note": "Twice a SkyBlock year: Early Summer 1-3 and Early Winter 1-3, exactly half a year (186 SkyBlock days) apart -- confirmed against the wiki's {{LiveCountdownBox}} routine (`A[D1 ESU Y50] C[3d/5mo28d/3d/5mo28d]`, i.e. duration 3d, gap 183d, repeating). Anchor is Early Summer 1 reduced to day-of-epoch 93 (mod 186)."
+  },
+  {
+    "id": "spooky_festival",
+    "name": "Spooky Festival",
+    "anchor_sb_day_of_epoch": 245,
+    "interval_sb_days": 372,
+    "duration_sb_days": 3.0,
+    "notify_lead_secs": 3600,
+    "source": "https://hypixel-skyblock.fandom.com/wiki/Calendar_and_Events",
+    "verified_at": "2026-09-13",
+    "note": "Autumn 29-31 (the wiki's mid-Autumn month, i.e. month 8 of 12) every SkyBlock year. Foxy's 'Extra Event' mayor perk can also trigger an unscheduled Spooky Festival -- not represented by this rule, which only covers the base annual occurrence."
+  },
+  {
+    "id": "new_year_celebration",
+    "name": "New Year Celebration",
+    "anchor_sb_day_of_epoch": 369,
+    "interval_sb_days": 372,
+    "duration_sb_days": 3.0,
+    "notify_lead_secs": 3600,
+    "source": "https://hypixel-skyblock.fandom.com/wiki/Calendar_and_Events",
+    "verified_at": "2026-09-13",
+    "note": "Late Winter 29-31 (month 12, the last 3 days of the SkyBlock year)."
+  },
+  {
+    "id": "mayor_election",
+    "name": "Mayor Election",
+    "anchor_sb_day_of_epoch": 181,
+    "interval_sb_days": 372,
+    "duration_sb_days": 279.0,
+    "notify_lead_secs": 3600,
+    "source": "https://hypixel-skyblock.fandom.com/wiki/Mayor_Election",
+    "verified_at": "2026-09-13",
+    "note": "Candidates are revealed and voting opens on Late Summer 27 (day-of-epoch 181 mod 372); the election closes and the new mayor/minister take office on Late Spring 27 of the following year, 9 SkyBlock months (279 SkyBlock days) later -- confirmed against the wiki's {{LiveCountdownBox}} routine (`A[D27 LSU Y88] C[9mo/3mo]`). This rule models the full open-voting window, not just the closing moment."
+  },
+  {
+    "id": "jerrys_workshop",
+    "name": "Jerry's Workshop / Season of Jerry",
+    "anchor_sb_day_of_epoch": 341,
+    "interval_sb_days": 372,
+    "duration_sb_days": 31.0,
+    "notify_lead_secs": 3600,
+    "source": "https://hypixel-skyblock.fandom.com/wiki/Calendar_and_Events",
+    "verified_at": "2026-09-13",
+    "note": "Jerry's Workshop is open for the whole SkyBlock month of Late Winter (month 12, all 31 days). The single-hour 'Defend Jerry's Workshop' boss event within it happens on Late Winter day 24 specifically (see the Season of Jerry wiki page) -- not modeled as a separate rule here."
+  }
+]

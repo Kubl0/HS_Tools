@@ -5,8 +5,10 @@ use crate::db::{queries, Db};
 use crate::logs::{self, LogDir};
 use crate::services::auctions;
 use crate::services::bazaar;
+use crate::services::calendar;
 use crate::services::craft;
 use crate::services::forge;
+use crate::services::timers;
 use crate::services::wiki;
 use crate::settings;
 
@@ -249,4 +251,78 @@ pub async fn get_wiki_article(
     wiki::get_wiki_article(&db, &source, &title)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_skyblock_time() -> calendar::SkyBlockClock {
+    calendar::get_skyblock_time()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn list_upcoming_events(
+    db: State<'_, Db>,
+    within_hours: i32,
+) -> Result<Vec<calendar::CalendarEvent>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    calendar::list_upcoming_events(&conn, within_hours).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn list_calendar_events(db: State<'_, Db>) -> Result<Vec<calendar::CalendarEvent>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    calendar::list_all_events(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_calendar_event_enabled(
+    db: State<'_, Db>,
+    id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    calendar::set_calendar_event_enabled(&conn, &id, enabled).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn list_timers(db: State<'_, Db>) -> Result<Vec<timers::Timer>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    timers::list_timers(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn create_timer(
+    db: State<'_, Db>,
+    label: String,
+    duration_secs: Option<i32>,
+    target_at: Option<f64>,
+    repeat_secs: Option<i32>,
+    notify: bool,
+) -> Result<timers::Timer, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    timers::create_timer(&conn, &label, duration_secs, target_at, repeat_secs, notify)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn create_forge_timer(
+    db: State<'_, Db>,
+    recipe_id: String,
+    quick_forge_level: i32,
+) -> Result<Option<timers::Timer>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    timers::create_forge_timer(&conn, &recipe_id, quick_forge_level).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cancel_timer(db: State<'_, Db>, id: i32) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    timers::cancel_timer(&conn, id).map_err(|e| e.to_string())
 }

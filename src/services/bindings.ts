@@ -144,6 +144,29 @@ export const commands = {
 	 */
 	source_date: number | null,
 } | null, string>(__TAURI_INVOKE("get_wiki_article", { source, title })),
+	getSkyblockTime: () => __TAURI_INVOKE<SkyBlockClock>("get_skyblock_time"),
+	listUpcomingEvents: (withinHours: number) => typedError<CalendarEvent[], string>(__TAURI_INVOKE("list_upcoming_events", { withinHours })),
+	listCalendarEvents: () => typedError<CalendarEvent[], string>(__TAURI_INVOKE("list_calendar_events")),
+	setCalendarEventEnabled: (id: string, enabled: boolean) => typedError<null, string>(__TAURI_INVOKE("set_calendar_event_enabled", { id, enabled })),
+	listTimers: () => typedError<Timer[], string>(__TAURI_INVOKE("list_timers")),
+	createTimer: (label: string, durationSecs: number | null, targetAt: number | null, repeatSecs: number | null, notify: boolean) => typedError<Timer, string>(__TAURI_INVOKE("create_timer", { label, durationSecs, targetAt, repeatSecs, notify })),
+	createForgeTimer: (recipeId: string, quickForgeLevel: number) => typedError<{
+	id: number,
+	label: string,
+	/**  `"manual"` or `"forge"`. */
+	kind: string,
+	started_at: number | null,
+	target_at: number | null,
+	repeat_secs: number | null,
+	notify: boolean,
+	/**
+	 *  Kind-specific extras (e.g. `{"recipe_id": "..."}` for a forge timer),
+	 *  opaque to every caller except the panel that created this timer.
+	 */
+	meta_json: string | null,
+	data_age_seconds: number,
+} | null, string>(__TAURI_INVOKE("create_forge_timer", { recipeId, quickForgeLevel })),
+	cancelTimer: (id: number) => typedError<null, string>(__TAURI_INVOKE("cancel_timer", { id })),
 };
 
 /* Types */
@@ -169,6 +192,23 @@ export type BazaarQuote = {
 	buy_moving_week: number,
 	sell_moving_week: number,
 	ts: number | null,
+	data_age_seconds: number,
+};
+
+export type CalendarEvent = {
+	id: string,
+	name: string,
+	starts_at: number | null,
+	ends_at: number | null,
+	notify_lead_secs: number,
+	enabled: boolean,
+	verified_at: number | null,
+	/**
+	 *  `verified_at.is_none()` -- surfaced as its own field so the frontend
+	 *  never has to re-derive "is this provisional" from a timestamp,
+	 *  matching `ForgeRecipe::duration_verified`'s convention.
+	 */
+	provisional: boolean,
 	data_age_seconds: number,
 };
 
@@ -443,6 +483,20 @@ export type SettingsStatus = {
 	forge_slot_count: number,
 };
 
+export type SkyBlockClock = {
+	year: number,
+	/**  1-12 (Early Spring .. Late Winter). */
+	month: number,
+	month_name: string,
+	/**  1-31. */
+	day: number,
+	/**  0-23. */
+	hour: number,
+	/**  0-59. */
+	minute: number,
+	data_age_seconds: number,
+};
+
 export type SpreadRow = {
 	product_id: string,
 	name: string,
@@ -457,6 +511,23 @@ export type SpreadRow = {
 	/**  Liquidity proxy: min(buy_moving_week, sell_moving_week) from the latest snapshot. */
 	volume: number,
 	ts: number | null,
+	data_age_seconds: number,
+};
+
+export type Timer = {
+	id: number,
+	label: string,
+	/**  `"manual"` or `"forge"`. */
+	kind: string,
+	started_at: number | null,
+	target_at: number | null,
+	repeat_secs: number | null,
+	notify: boolean,
+	/**
+	 *  Kind-specific extras (e.g. `{"recipe_id": "..."}` for a forge timer),
+	 *  opaque to every caller except the panel that created this timer.
+	 */
+	meta_json: string | null,
 	data_age_seconds: number,
 };
 

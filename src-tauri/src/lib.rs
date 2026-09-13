@@ -44,6 +44,14 @@ fn build_specta_builder() -> Builder<tauri::Wry> {
         commands::rank_forge_profits,
         commands::search_wiki,
         commands::get_wiki_article,
+        commands::get_skyblock_time,
+        commands::list_upcoming_events,
+        commands::list_calendar_events,
+        commands::set_calendar_event_enabled,
+        commands::list_timers,
+        commands::create_timer,
+        commands::create_forge_timer,
+        commands::cancel_timer,
     ])
 }
 
@@ -74,6 +82,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(specta_builder.invoke_handler())
         .setup(move |app| {
             specta_builder.mount_events(app);
@@ -86,7 +95,8 @@ pub fn run() {
 
             let app_data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&app_data_dir)?;
-            let db = db::init(&app_data_dir.join("sbc.db"))?;
+            let mut db = db::init(&app_data_dir.join("sbc.db"))?;
+            ingest::calendar::seed(db.0.get_mut().expect("db mutex poisoned"))?;
             app.manage(db);
 
             ingest::spawn_all(app.handle().clone());

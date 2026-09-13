@@ -1,8 +1,10 @@
+pub mod calendar;
 pub(crate) mod forge;
 pub mod hypixel;
 pub mod icons;
 pub mod neu_repo;
 pub mod rollup;
+pub mod timers;
 pub mod wiki;
 
 use std::num::NonZeroU32;
@@ -11,7 +13,7 @@ use std::sync::Arc;
 use governor::clock::DefaultClock;
 use governor::state::{InMemoryState, NotKeyed};
 use governor::{Quota, RateLimiter};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 /// Shared across every outbound request this app makes, not just Hypixel's
 /// — `icons.rs`'s `textures.minecraft.net` fetches reuse this too.
@@ -46,13 +48,17 @@ impl HypixelClient {
 }
 
 /// Starts every background job: the bazaar poller, the auctions_ended
-/// poller, the full auctions sweep, the NEU-REPO sync loop, and the nightly
-/// candle rollup + prune. Called once from `setup()`.
+/// poller, the full auctions sweep, the NEU-REPO sync loop, the nightly
+/// candle rollup + prune, and the timer/calendar-event notification sweep.
+/// Called once from `setup()`.
 pub fn spawn_all(app: AppHandle) {
+    app.manage(timers::NotifiedEvents::default());
+
     let hypixel = Arc::new(HypixelClient::new());
     hypixel::spawn_bazaar_poller(app.clone(), hypixel.clone());
     hypixel::spawn_auctions_ended_poller(app.clone(), hypixel.clone());
     hypixel::spawn_auctions_sweep(app.clone(), hypixel.clone());
     neu_repo::spawn_sync_loop(app.clone());
-    rollup::spawn_nightly_job(app);
+    rollup::spawn_nightly_job(app.clone());
+    timers::spawn_sweep(app);
 }

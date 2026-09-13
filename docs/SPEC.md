@@ -812,22 +812,22 @@ documented above.
   enabled/disabled state at each end of the stack; reload re-fires a request for the same URL.
 
 **M3c — Timers & SkyBlock calendar**
-- [ ] SkyBlock clock: derive current SB year/month/day/hour from real time and a known
+- [x] SkyBlock clock: derive current SB year/month/day/hour from real time and a known
       epoch. **Verify the epoch and the tick ratio against the game before shipping** —
       getting this off by a constant makes every event notification wrong in a way that is
       hard to notice and destroys trust in the whole feature.
-- [ ] `calendar_events` seeded as *rules*, not instances: Dark Auction, Jacob's contests,
+- [x] `calendar_events` seeded as *rules*, not instances: Dark Auction, Jacob's contests,
       bank interest, Traveling Zoo, Spooky Festival, New Year, Election, Jerry's Workshop.
       Each row gets `verified_at`; anything unverified is marked provisional in the UI.
-- [ ] `list_upcoming_events(within_hours)` — next occurrence of each enabled event
-- [ ] Manual timers: `create_timer(label, duration | target, repeat?, notify?)`.
+- [x] `list_upcoming_events(within_hours)` — next occurrence of each enabled event
+- [x] Manual timers: `create_timer(label, duration | target, repeat?, notify?)`.
       Free-form, so the user can time anything — pest spawns, cookie buff, a minion run,
       a break reminder.
-- [ ] Forge-slot timers: create from a forge recipe in one click, prefilled with the
+- [x] Forge-slot timers: create from a forge recipe in one click, prefilled with the
       quick-forge-adjusted duration
-- [ ] Timers persist across restarts (recompute from `target_at`, never from elapsed
+- [x] Timers persist across restarts (recompute from `target_at`, never from elapsed
       process time — the app will be closed most of the time)
-- [ ] OS notifications on fire, with configurable lead time
+- [x] OS notifications on fire, with configurable lead time
 - [ ] Timer panel: active list with live countdowns, upcoming calendar events alongside
 - [ ] Optional: compact always-on-top timer strip (reuses the M6 overlay window)
 - [ ] Palette: `timer 45m cookie`, `timers`, `events`

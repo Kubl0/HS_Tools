@@ -44,6 +44,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0009_wiki_cache_source_date",
         include_str!("migrations/0009_wiki_cache_source_date.sql"),
     ),
+    (
+        "0010_timers_calendar",
+        include_str!("migrations/0010_timers_calendar.sql"),
+    ),
 ];
 
 pub fn init(db_path: &Path) -> rusqlite::Result<Db> {

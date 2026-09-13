@@ -791,3 +791,169 @@ pub fn upsert_wiki_cache(
     )?;
     Ok(())
 }
+
+// --- calendar events (docs/SPEC.md §8 M3c) -----------------------------
+
+pub struct CalendarEventRow {
+    pub id: String,
+    pub name: String,
+    pub rule_json: String,
+    pub notify_lead_secs: i32,
+    pub enabled: bool,
+    pub verified_at: Option<i64>,
+}
+
+fn map_calendar_event_row(row: &rusqlite::Row) -> rusqlite::Result<CalendarEventRow> {
+    Ok(CalendarEventRow {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        rule_json: row.get(2)?,
+        notify_lead_secs: row.get(3)?,
+        enabled: row.get::<_, i64>(4)? != 0,
+        verified_at: row.get(5)?,
+    })
+}
+
+/// Upserts the checked-in `config/calendar_events.json` rows, preserving each
+/// existing row's `enabled` flag on conflict -- a re-seed (every startup)
+/// must never silently re-enable an event the user turned off, or blindly
+/// disable one config edits happen not to mention.
+pub fn upsert_calendar_events(
+    conn: &mut Connection,
+    rows: &[CalendarEventRow],
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO calendar_events (id, name, rule_json, notify_lead_secs, enabled, verified_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                rule_json = excluded.rule_json,
+                notify_lead_secs = excluded.notify_lead_secs,
+                verified_at = excluded.verified_at",
+        )?;
+        for r in rows {
+            stmt.execute(params![
+                r.id,
+                r.name,
+                r.rule_json,
+                r.notify_lead_secs,
+                r.enabled as i64,
+                r.verified_at
+            ])?;
+        }
+    }
+    tx.commit()
+}
+
+pub fn all_calendar_events(conn: &Connection) -> rusqlite::Result<Vec<CalendarEventRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, rule_json, notify_lead_secs, enabled, verified_at FROM calendar_events ORDER BY id",
+    )?;
+    let rows = stmt.query_map([], map_calendar_event_row)?.collect();
+    rows
+}
+
+pub fn set_calendar_event_enabled(
+    conn: &Connection,
+    id: &str,
+    enabled: bool,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE calendar_events SET enabled = ?2 WHERE id = ?1",
+        params![id, enabled as i64],
+    )?;
+    Ok(())
+}
+
+// --- timers (docs/SPEC.md §8 M3c) ---------------------------------------
+
+pub struct TimerRow {
+    pub id: i64,
+    pub label: String,
+    pub kind: String,
+    pub started_at: i64,
+    pub target_at: i64,
+    pub repeat_secs: Option<i64>,
+    pub notify: bool,
+    /// Always `true` here -- `list_active_timers`/`get_timer` only ever
+    /// return rows with `active = 1`. Kept on the row (rather than left out
+    /// of the SELECT) so this struct mirrors the table 1:1.
+    #[allow(dead_code)]
+    pub active: bool,
+    pub meta_json: Option<String>,
+}
+
+fn map_timer_row(row: &rusqlite::Row) -> rusqlite::Result<TimerRow> {
+    Ok(TimerRow {
+        id: row.get(0)?,
+        label: row.get(1)?,
+        kind: row.get(2)?,
+        started_at: row.get(3)?,
+        target_at: row.get(4)?,
+        repeat_secs: row.get(5)?,
+        notify: row.get::<_, i64>(6)? != 0,
+        active: row.get::<_, i64>(7)? != 0,
+        meta_json: row.get(8)?,
+    })
+}
+
+const TIMER_COLUMNS: &str =
+    "id, label, kind, started_at, target_at, repeat_secs, notify, active, meta_json";
+
+pub fn list_active_timers(conn: &Connection) -> rusqlite::Result<Vec<TimerRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {TIMER_COLUMNS} FROM timers WHERE active = 1 ORDER BY target_at ASC"
+    ))?;
+    let rows = stmt.query_map([], map_timer_row)?.collect();
+    rows
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn insert_timer(
+    conn: &Connection,
+    label: &str,
+    kind: &str,
+    started_at: i64,
+    target_at: i64,
+    repeat_secs: Option<i64>,
+    notify: bool,
+    meta_json: Option<&str>,
+) -> rusqlite::Result<i64> {
+    conn.execute(
+        "INSERT INTO timers (label, kind, started_at, target_at, repeat_secs, notify, active, meta_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)",
+        params![label, kind, started_at, target_at, repeat_secs, notify as i64, meta_json],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn get_timer(conn: &Connection, id: i64) -> rusqlite::Result<Option<TimerRow>> {
+    conn.query_row(
+        &format!("SELECT {TIMER_COLUMNS} FROM timers WHERE id = ?1"),
+        params![id],
+        map_timer_row,
+    )
+    .optional()
+}
+
+pub fn deactivate_timer(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE timers SET active = 0 WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// Rearms a repeating timer for its next cycle rather than inserting a new
+/// row -- keeps one stable id across every recurrence of the same timer.
+pub fn reschedule_timer(
+    conn: &Connection,
+    id: i64,
+    started_at: i64,
+    target_at: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE timers SET started_at = ?2, target_at = ?3 WHERE id = ?1",
+        params![id, started_at, target_at],
+    )?;
+    Ok(())
+}
