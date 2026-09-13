@@ -801,6 +801,11 @@ pub struct CalendarEventRow {
     pub notify_lead_secs: i32,
     pub enabled: bool,
     pub verified_at: Option<i64>,
+    /// A short, plain-language caveat shown directly in the Timers panel --
+    /// distinct from any citation/derivation trivia the seeding config keeps
+    /// for itself. `None` for the ordinary case where this event's modeled
+    /// window matches what a player would expect.
+    pub ui_note: Option<String>,
 }
 
 fn map_calendar_event_row(row: &rusqlite::Row) -> rusqlite::Result<CalendarEventRow> {
@@ -811,6 +816,7 @@ fn map_calendar_event_row(row: &rusqlite::Row) -> rusqlite::Result<CalendarEvent
         notify_lead_secs: row.get(3)?,
         enabled: row.get::<_, i64>(4)? != 0,
         verified_at: row.get(5)?,
+        ui_note: row.get(6)?,
     })
 }
 
@@ -825,13 +831,14 @@ pub fn upsert_calendar_events(
     let tx = conn.transaction()?;
     {
         let mut stmt = tx.prepare(
-            "INSERT INTO calendar_events (id, name, rule_json, notify_lead_secs, enabled, verified_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO calendar_events (id, name, rule_json, notify_lead_secs, enabled, verified_at, ui_note)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 rule_json = excluded.rule_json,
                 notify_lead_secs = excluded.notify_lead_secs,
-                verified_at = excluded.verified_at",
+                verified_at = excluded.verified_at,
+                ui_note = excluded.ui_note",
         )?;
         for r in rows {
             stmt.execute(params![
@@ -840,7 +847,8 @@ pub fn upsert_calendar_events(
                 r.rule_json,
                 r.notify_lead_secs,
                 r.enabled as i64,
-                r.verified_at
+                r.verified_at,
+                r.ui_note
             ])?;
         }
     }
@@ -849,7 +857,7 @@ pub fn upsert_calendar_events(
 
 pub fn all_calendar_events(conn: &Connection) -> rusqlite::Result<Vec<CalendarEventRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, rule_json, notify_lead_secs, enabled, verified_at FROM calendar_events ORDER BY id",
+        "SELECT id, name, rule_json, notify_lead_secs, enabled, verified_at, ui_note FROM calendar_events ORDER BY id",
     )?;
     let rows = stmt.query_map([], map_calendar_event_row)?.collect();
     rows

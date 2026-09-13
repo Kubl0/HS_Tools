@@ -136,6 +136,11 @@ pub struct CalendarEvent {
     /// never has to re-derive "is this provisional" from a timestamp,
     /// matching `ForgeRecipe::duration_verified`'s convention.
     pub provisional: bool,
+    /// Short, plain-language caveat shown directly next to the event name
+    /// when its modeled window differs from what a player would
+    /// intuitively expect (e.g. Mayor Election covers the whole open-voting
+    /// window, not just the close). `None` for the ordinary case.
+    pub ui_note: Option<String>,
     pub data_age_seconds: i32,
 }
 
@@ -171,6 +176,7 @@ pub fn list_upcoming_events(
             enabled: row.enabled,
             verified_at: row.verified_at.map(|v| v as f64),
             provisional: row.verified_at.is_none(),
+            ui_note: row.ui_note,
             data_age_seconds: 0,
         });
     }
@@ -200,6 +206,7 @@ pub fn list_all_events(conn: &Connection) -> Result<Vec<CalendarEvent>, Calendar
             enabled: row.enabled,
             verified_at: row.verified_at.map(|v| v as f64),
             provisional: row.verified_at.is_none(),
+            ui_note: row.ui_note,
             data_age_seconds: 0,
         });
     }

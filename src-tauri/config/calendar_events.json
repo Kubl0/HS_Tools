@@ -74,7 +74,8 @@
     "notify_lead_secs": 3600,
     "source": "https://hypixel-skyblock.fandom.com/wiki/Mayor_Election",
     "verified_at": "2026-09-13",
-    "note": "Candidates are revealed and voting opens on Late Summer 27 (day-of-epoch 181 mod 372); the election closes and the new mayor/minister take office on Late Spring 27 of the following year, 9 SkyBlock months (279 SkyBlock days) later -- confirmed against the wiki's {{LiveCountdownBox}} routine (`A[D27 LSU Y88] C[9mo/3mo]`). This rule models the full open-voting window, not just the closing moment."
+    "note": "Candidates are revealed and voting opens on Late Summer 27 (day-of-epoch 181 mod 372); the election closes and the new mayor/minister take office on Late Spring 27 of the following year, 9 SkyBlock months (279 SkyBlock days) later -- confirmed against the wiki's {{LiveCountdownBox}} routine (`A[D27 LSU Y88] C[9mo/3mo]`). This rule models the full open-voting window, not just the closing moment.",
+    "ui_note": "Tracks the full voting-open window (candidates revealed through election close) as one long event, not a single election moment."
   },
   {
     "id": "jerrys_workshop",
@@ -85,6 +86,7 @@
     "notify_lead_secs": 3600,
     "source": "https://hypixel-skyblock.fandom.com/wiki/Calendar_and_Events",
     "verified_at": "2026-09-13",
-    "note": "Jerry's Workshop is open for the whole SkyBlock month of Late Winter (month 12, all 31 days). The single-hour 'Defend Jerry's Workshop' boss event within it happens on Late Winter day 24 specifically (see the Season of Jerry wiki page) -- not modeled as a separate rule here."
+    "note": "Jerry's Workshop is open for the whole SkyBlock month of Late Winter (month 12, all 31 days). The single-hour 'Defend Jerry's Workshop' boss event within it happens on Late Winter day 24 specifically (see the Season of Jerry wiki page) -- not modeled as a separate rule here.",
+    "ui_note": "Tracks the whole month Jerry's Workshop is open (Late Winter), not the 1-hour \"Defend Jerry's Workshop\" boss fight on day 24 specifically."
   }
 ]

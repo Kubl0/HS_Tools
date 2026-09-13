@@ -209,6 +209,13 @@ export type CalendarEvent = {
 	 *  matching `ForgeRecipe::duration_verified`'s convention.
 	 */
 	provisional: boolean,
+	/**
+	 *  Short, plain-language caveat shown directly next to the event name
+	 *  when its modeled window differs from what a player would
+	 *  intuitively expect (e.g. Mayor Election covers the whole open-voting
+	 *  window, not just the close). `None` for the ordinary case.
+	 */
+	ui_note: string | null,
 	data_age_seconds: number,
 };
 

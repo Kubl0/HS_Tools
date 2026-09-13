@@ -70,6 +70,14 @@ is the short version for humans.
   **not** reliably land clicks or focus in a WebView2 child window — it was tried and abandoned
   during M3 (see `docs/SPEC.md` §8 M3 notes) after several failed attempts before CDP was used
   instead and worked immediately. Reach for CDP first, not last.
+- **Kill leftover `msedgewebview2.exe` processes before relaunching for a CDP session.** WebView2
+  shares one browser process per app user-data-folder; `taskkill /F /IM sbc.exe` kills the Tauri
+  process but not its detached WebView2 browser process(es), which keep running. The *next*
+  launch silently reuses that already-running browser process instead of spawning a fresh one —
+  and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (the `--remote-debugging-port` flag) only takes
+  effect when the browser process is first created, so a reused process ignores it and
+  `localhost:9222` never comes up, with no error anywhere. If the CDP endpoint doesn't appear
+  after a relaunch, `tasklist | findstr msedgewebview2` and kill every instance, then relaunch.
 - **`cargo test` may not work on this machine — check `docs/SPEC.md` §9 before trusting a green
   test run, and before reporting anything as "tested" on that basis alone.** If that gotcha still
   applies, fall back to `cargo build` + `cargo clippy --all-targets -- -D warnings` for Rust

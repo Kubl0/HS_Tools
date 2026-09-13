@@ -885,6 +885,34 @@ documented above.
   `flex-1 truncate` without `min-w-0`, which doesn't reliably constrain a flex child's width in
   Chromium -- long event names rendered as a single truncated letter at some panel widths. Fixed
   by adding `min-w-0` alongside `flex-1` on both label spans.
+- **Post-milestone follow-up (verification + a real gap closed):**
+  - The `provisional` flag was live-CDP-verified after the fact: temporarily set Dark Auction's
+    `verified_at` to `null` in a local, uncommitted copy of `config/calendar_events.json`,
+    relaunched, and confirmed the same amber `TriangleAlert` used for an unverified forge duration
+    (M2c) renders next to the event name -- then reverted the config back to its committed state
+    (confirmed via `git diff` showing no changes) before continuing. All 8 seeded events currently
+    have a real `verified_at` (none render as provisional today), but the code path itself is now
+    confirmed to work, not just assumed from reading it.
+  - Two of the 8 events model a *window* rather than the single moment a player would intuitively
+    associate with the name -- Mayor Election covers the whole open-voting period (not just the
+    close), and Jerry's Workshop covers the whole Late Winter month it's open (not the 1-hour
+    "Defend Jerry's Workshop" boss fight on day 24 specifically). This was previously documented
+    only here, invisible in the app itself -- since it changes *when* the notification actually
+    fires relative to what "Jerry's Workshop" sounds like it means, that's a real gap, not just a
+    docs nicety. Fixed: `calendar_events` gained a `ui_note` column (migration
+    `0011_calendar_event_ui_note.sql`, appended rather than editing the already-shipped 0010) --
+    a short, plain-language caveat distinct from the existing technical `note` in
+    `config/calendar_events.json` (which cites wiki templates/anchor math for developers, not
+    written for an end user). Only these two events carry one; the other 6 are `null`. Surfaced
+    in the Timers panel as a small `Info` icon with a hover tooltip next to the event name --
+    live-CDP-verified showing the icon (and its exact tooltip text via the `title` attribute) on
+    exactly `mayor_election` and `jerrys_workshop`, and confirmed absent on the other 6.
+  - Also recorded in `CLAUDE.md`: leftover `msedgewebview2.exe` processes (from a prior
+    `taskkill /F /IM sbc.exe` that didn't touch the detached WebView2 browser process) silently
+    make the *next* launch's `--remote-debugging-port` argument do nothing, since WebView2 only
+    honors that argument when it creates a fresh browser process for the app's user-data-folder --
+    found and fixed live during this same verification pass when a relaunch's CDP endpoint
+    never came up.
 
 ### M3.5 — Navigation redesign & visual design pass
 

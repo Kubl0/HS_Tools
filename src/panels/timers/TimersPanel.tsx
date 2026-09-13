@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, TriangleAlert, X } from "lucide-react";
+import { CalendarClock, Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -199,6 +199,14 @@ export function TimersPanel() {
                     )}
                   >
                     <span className="min-w-0 flex-1 truncate font-medium">{ev.name}</span>
+                    {ev.ui_note && (
+                      <span title={ev.ui_note} className="shrink-0">
+                        <Info
+                          className="size-3.5 text-muted-foreground"
+                          aria-label="scope note"
+                        />
+                      </span>
+                    )}
                     {ev.provisional && (
                       <TriangleAlert
                         className="size-3.5 text-amber-500"

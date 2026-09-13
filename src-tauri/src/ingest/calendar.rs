@@ -39,6 +39,12 @@ struct CalendarConfigRow {
     verified_at: Option<String>,
     #[allow(dead_code)] // documents derivation in the config file, not read back
     note: Option<String>,
+    /// Short, plain-language caveat surfaced directly in the Timers panel --
+    /// unlike `note` above, this one *is* read back. Only set for events
+    /// whose modeled window differs from what a player would intuitively
+    /// expect (see docs/SPEC.md M3c notes).
+    #[serde(default)]
+    ui_note: Option<String>,
 }
 
 /// Days from the civil-calendar epoch (1970-01-01) for a `(y, m, d)` date,
@@ -100,6 +106,7 @@ pub fn seed(conn: &mut Connection) -> Result<(), CalendarConfigError> {
                 notify_lead_secs: c.notify_lead_secs,
                 enabled: true, // only used as the seed default -- upsert preserves the existing value
                 verified_at: c.verified_at.as_deref().and_then(parse_verified_at),
+                ui_note: c.ui_note,
             }
         })
         .collect();
@@ -122,6 +129,17 @@ mod tests {
             assert!(!row.source.is_empty(), "{} has an empty source", row.id);
             assert!(row.verified_at.is_some(), "{} has no verified_at", row.id);
         }
+    }
+
+    #[test]
+    fn only_scope_diverging_events_carry_a_ui_note() {
+        let config = load_config().unwrap();
+        let with_note: Vec<&str> = config
+            .iter()
+            .filter(|r| r.ui_note.is_some())
+            .map(|r| r.id.as_str())
+            .collect();
+        assert_eq!(with_note, vec!["mayor_election", "jerrys_workshop"]);
     }
 
     #[test]

@@ -1,0 +1,15 @@
+-- Adds a short, plain-language caveat surfaced directly in the Timers panel
+-- for a calendar event whose modeled window differs from the single moment
+-- a player would intuitively expect (e.g. Mayor Election is modeled as the
+-- whole open-voting window, not just the close; Jerry's Workshop is modeled
+-- as the whole month it's open, not the 1-hour boss fight within it).
+--
+-- Distinct from the existing derivation trivia already in
+-- config/calendar_events.json's own `note` field (which is technical --
+-- cites the wiki template/anchor math for developers/SPEC.md, not written
+-- for an end user) -- `ui_note` is NULL for the 6 events with no such
+-- scope caveat, and is the only one of the two ever shown in the UI.
+--
+-- Appended rather than folded into 0010_timers_calendar -- that migration
+-- already shipped; migrations are append-only (CLAUDE.md).
+ALTER TABLE calendar_events ADD COLUMN ui_note TEXT;
