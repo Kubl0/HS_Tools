@@ -771,9 +771,9 @@ documented above.
   case that routinely needs it.
 
 **M3b — embedded external tools**
-- [ ] Generic `WebviewPanel` component: external URL in a Tauri webview, with back/forward,
+- [x] Generic `WebviewPanel` component: external URL in a Tauri webview, with back/forward,
       reload, and open-in-browser. Reusable for any community site.
-- [ ] Register Sky Mutations routes: `/` (mutation list), `/calculator`, `/greenhouse`
+- [x] Register Sky Mutations routes: `/` (mutation list), `/calculator`, `/greenhouse`
 - [ ] Palette commands: `mut`, `mutcalc`, `greenhouse`
 - [ ] Panel registry config so adding another external tool is one entry, not a code change
 

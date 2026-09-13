@@ -19,6 +19,10 @@ interface UiState {
    * search hit; the Wiki panel pushes it onto its own back/forward stack. */
   wikiNavTarget: WikiNavTarget | null;
   setWikiNavTarget: (target: WikiNavTarget | null) => void;
+  /** Set by an external-tool palette command (e.g. `mut`, `greenhouse`);
+   * the matching ExternalToolPanel (by panelId) navigates its iframe. */
+  externalToolNavTarget: ExternalToolNavTarget | null;
+  setExternalToolNavTarget: (target: ExternalToolNavTarget | null) => void;
 }
 
 export interface RecipeNavTarget {
@@ -29,6 +33,11 @@ export interface RecipeNavTarget {
 export interface WikiNavTarget {
   source: string;
   title: string;
+}
+
+export interface ExternalToolNavTarget {
+  panelId: string;
+  url: string;
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -44,4 +53,6 @@ export const useUiStore = create<UiState>((set) => ({
   setForgeNavTarget: (recipeId) => set({ forgeNavTarget: recipeId }),
   wikiNavTarget: null,
   setWikiNavTarget: (target) => set({ wikiNavTarget: target }),
+  externalToolNavTarget: null,
+  setExternalToolNavTarget: (target) => set({ externalToolNavTarget: target }),
 }));
