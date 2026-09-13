@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Settings } from "lucide-react";
+import { Globe, Settings } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -10,8 +10,15 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { EXTERNAL_TOOLS } from "@/panels/external/externalTools";
 import { api } from "@/services/api";
 import { useUiStore } from "@/store/uiStore";
+
+// Flattened once per module load, not per render -- fine since
+// EXTERNAL_TOOLS is a static config array, not derived from any state.
+const EXTERNAL_TOOL_ROUTES = EXTERNAL_TOOLS.flatMap((tool) =>
+  tool.routes.map((route) => ({ ...route, panelId: tool.id, toolTitle: tool.title })),
+);
 
 const BAZAAR_PREFIX = /^bz(?:\s+(.*))?$/i;
 const RECIPE_PREFIX = /^recipe(?:\s+(.*))?$/i;
@@ -36,6 +43,7 @@ export function CommandPalette() {
   const setRecipeNavTarget = useUiStore((s) => s.setRecipeNavTarget);
   const setForgeNavTarget = useUiStore((s) => s.setForgeNavTarget);
   const setWikiNavTarget = useUiStore((s) => s.setWikiNavTarget);
+  const setExternalToolNavTarget = useUiStore((s) => s.setExternalToolNavTarget);
 
   const bazaarQuery = search.match(BAZAAR_PREFIX)?.[1] ?? null;
   const inBazaarMode = bazaarQuery !== null;
@@ -127,6 +135,27 @@ export function CommandPalette() {
                 <Settings />
                 <span>Settings</span>
               </CommandItem>
+            </CommandGroup>
+          )}
+          {!inSpecialMode && (
+            <CommandGroup heading="External Tools">
+              {EXTERNAL_TOOL_ROUTES.map((route) => (
+                <CommandItem
+                  key={`${route.panelId}:${route.command}`}
+                  value={route.command}
+                  onSelect={() =>
+                    runCommand(() =>
+                      setExternalToolNavTarget({ panelId: route.panelId, url: route.url })
+                    )
+                  }
+                >
+                  <Globe />
+                  <span>{route.label}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    {route.toolTitle}
+                  </span>
+                </CommandItem>
+              ))}
             </CommandGroup>
           )}
           {inBazaarMode && (

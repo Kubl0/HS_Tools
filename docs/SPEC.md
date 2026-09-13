@@ -774,8 +774,42 @@ documented above.
 - [x] Generic `WebviewPanel` component: external URL in a Tauri webview, with back/forward,
       reload, and open-in-browser. Reusable for any community site.
 - [x] Register Sky Mutations routes: `/` (mutation list), `/calculator`, `/greenhouse`
-- [ ] Palette commands: `mut`, `mutcalc`, `greenhouse`
-- [ ] Panel registry config so adding another external tool is one entry, not a code change
+- [x] Palette commands: `mut`, `mutcalc`, `greenhouse`
+- [x] Panel registry config so adding another external tool is one entry, not a code change
+
+**M3b implementation notes:**
+- Embedding is a plain `<iframe>`, not Tauri's native multi-webview API. Checked first, not
+  assumed: `curl`'d all three Sky Mutations routes for `X-Frame-Options`/CSP `frame-ancestors`
+  (none set) and confirmed this app's own `tauri.conf.json` has `security.csp: null` -- nothing
+  on either side blocks framing, so the simple approach was available and is far less work than
+  positioning/resizing a second native `Webview` in sync with a resizable panel.
+- `externalTools.ts` is the single config point "adding another tool is one entry" refers to:
+  one array of `{ id, title, routes: [{ command, url, label }] }`. `panelRegistry.tsx` maps it
+  into panel entries and `CommandPalette.tsx` flattens it into palette items automatically --
+  neither needs a code change for a new tool, only a new array entry. The palette items use
+  cmdk's own fuzzy filter against `value={route.command}` rather than a bespoke regex mode like
+  bz/recipe/wiki -- `mut`/`mutcalc`/`greenhouse` are fixed, argument-less deep links, closer in
+  kind to the existing "Settings" item than to `bz <item>`.
+- **A real bug found and fixed via the CDP live-verification pass, not caught by `tsc`:**
+  back/forward were first implemented as `iframe.contentWindow.history.back()/.forward()`, on
+  the assumption (the HTML spec's own cross-origin-accessible-members list) that those two
+  History methods are allowed cross-origin. Confirmed live that this browser's actual enforcement
+  is stricter than that: merely *reading* `contentWindow.history` throws ("Blocked a frame with
+  origin ... from accessing a cross-origin frame"), so the original back button would have
+  thrown in the real app, not just no-opped. Fixed by dropping cross-origin access entirely:
+  `WebviewPanel` now tracks its own stack of URLs it's been asked to show (identical nav-stack
+  pattern to the wiki/recipe panels), and back/forward move within that. This only covers
+  navigation *we* drove (palette jumps); links the user clicks *inside* the embedded site stay
+  invisible to us, same opacity as the rest of it (CLAUDE.md rule 5) -- an inherent limit of a
+  cross-origin iframe, not a gap in this implementation. Reload forces a full iframe remount
+  (a `key` bump) rather than reassigning `src` to its own value, since same-value `src`
+  reassignment reliably re-navigating isn't something to rely on across browsers.
+- Verified live via CDP against the real embedded site (not a mock): the panel renders Sky
+  Mutations' actual UI (logo, WIKI/CALCULATOR/GREENHOUSE/PROFIT tabs); `mutcalc`/`greenhouse`
+  from the palette correctly switch the iframe to those routes and the site's own client-side
+  router renders the right view, including its live bazaar-cost widgets in the greenhouse
+  planner; back/forward move correctly between three route jumps with accurate
+  enabled/disabled state at each end of the stack; reload re-fires a request for the same URL.
 
 **M3c — Timers & SkyBlock calendar**
 - [ ] SkyBlock clock: derive current SB year/month/day/hour from real time and a known
