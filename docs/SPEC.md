@@ -45,8 +45,11 @@ Tauri 2                      shell, IPC, keychain, global hotkeys, notifications
     ├── React 19 + TypeScript (strict)
     ├── Tailwind + shadcn/ui
     ├── TanStack Query       all service reads
-    ├── Zustand              panel layout, settings UI state
-    ├── react-resizable-panels  panel grid
+    ├── Zustand              active section, palette nav-targets, settings UI state
+    ├── react-resizable-panels  internal split only: Bazaar's own list/chart,
+    │                          and the Recipes+Bazaar / Forge+Bazaar split
+    │                          views (M3.5 Stage 2) -- no longer the top-level
+    │                          shell, which is a sidebar (§8 M3.5)
     ├── cmdk                 command palette
     ├── Recharts             price history
     └── @anthropic-ai/sdk    chat (M5)
@@ -89,7 +92,10 @@ sbc/
 │   └── tauri.conf.json
 ├── src/
 │   ├── main.tsx
-│   ├── app/                     shell, panel grid, hotkeys
+│   ├── app/                     Sidebar.tsx + SectionOutlet.tsx (sidebar shell,
+│   │                            M3.5 Stage 2 -- one section fills the window;
+│   │                            replaced the M0 always-visible panel grid),
+│   │                            panelRegistry.tsx, hotkeys
 │   ├── panels/                  one folder per panel type
 │   │   ├── bazaar/
 │   │   ├── auctions/
@@ -929,33 +935,84 @@ Target navigation shape: sidebar + a single focused view per section (bazaar, re
 wiki, timers, etc.), similar to VS Code/Discord — pick a section, it fills the window.
 
 Use the `frontend-design` skill to think through:
-- [ ] Sidebar organization — what the sections are, how they're grouped/ordered
-- [ ] What happens to cases where two things visible at once was genuinely useful (e.g.
+- [x] Sidebar organization — what the sections are, how they're grouped/ordered
+- [x] What happens to cases where two things visible at once was genuinely useful (e.g.
       a bazaar chart alongside a craft-cost tree). **Confirm with the user which specific
       cases matter before assuming none do** — do not unilaterally decide multi-view has
       no value.
-- [ ] Whether any in-section split-view capability survives the redesign
-- [ ] Where the M5 AI chat lives relative to sections — persistent/always-reachable vs.
+- [x] Whether any in-section split-view capability survives the redesign
+- [x] Where the M5 AI chat lives relative to sections — persistent/always-reachable vs.
       its own section. This needs an explicit decision; no good default exists here.
-- [ ] A real visual direction (not default shadcn) covering color, type, and density
+- [x] A real visual direction (not default shadcn) covering color, type, and density
 
 Produce a written proposal and, if useful, a static non-functional mockup for review.
 **Do not touch existing panel/routing code in this stage.**
 
 **Stage 2 — implementation, after user approval of Stage 1.**
 
-- [ ] Migrate the shell: scope what changes in `app/`, whether `react-resizable-panels`
+- [x] Migrate the shell: scope what changes in `app/`, whether `react-resizable-panels`
       still has a role or is removed entirely
-- [ ] Adapt `panelRegistry.tsx` and the Zustand layout store to the new navigation model
-- [ ] Apply the approved visual direction across all panels built through M3c (bazaar,
+- [x] Adapt `panelRegistry.tsx` and the Zustand layout store to the new navigation model
+- [x] Apply the approved visual direction across all panels built through M3c (bazaar,
       recipe grid/tree, wiki, external tools, timers)
-- [ ] Update SPEC.md §1 (stack) and §2 (repo layout) to reflect the new shell — this
+- [x] Update SPEC.md §1 (stack) and §2 (repo layout) to reflect the new shell — this
       revises decisions M0 made, so it must be explicit in the docs, not a silent drift
-- [ ] Update CLAUDE.md's Conventions to note panel components should consult the
-      `frontend-design` skill for visual/layout work going forward
+- [x] Update CLAUDE.md's Conventions to note panel components should consult the
+      `frontend-design` skill for visual/layout work going forward — already present
+      (added during Stage 1), confirmed rather than re-added
 
 **Out of scope for this milestone overall:** unrelated new features or new panels beyond
 the navigation/visual rework itself.
+
+**Notes:**
+- Stage 1 (proposal + a static, non-functional HTML mockup published as an Artifact) went
+  through two review rounds before approval: first the split-view scope and chat placement
+  were confirmed explicitly with the user (per the checklist's own instruction not to
+  assume), landing on Recipes+Bazaar *and* Forge+Bazaar (both "an economy panel + the live
+  bazaar price it's computed from") and a persistent docked chat drawer; then a second pass
+  added item icons to the Timers mockup after checking the real data model rather than
+  assuming parity with Bazaar/Forge/Recipes — forge-origin timers do carry a `recipe_id`
+  (unused for display until this milestone), but `CalendarEvent` has no `icon_path` at all,
+  so calendar events stay icon-less by design, not oversight.
+- Mount strategy (hybrid: webview-backed sections stay mounted and hidden via CSS; every
+  other section unmounts on switch-away) was an explicit decision point going into Stage 2,
+  since the M0 shell mounted every panel once and never unmounted anything. Live-CDP-
+  verified: the Sky Mutations `<iframe>`'s own devtools target id stayed identical across
+  Bazaar → Forge → Sky Mutations → Recipes → Timers, confirming it never reloads.
+- `PanelGrid.tsx` was renamed to `SectionOutlet.tsx` rather than edited in place — its job
+  changed completely (lay out every panel in a resizable grid → mount only the active
+  section) so the old name stopped describing it.
+- `get_panel_layout`/`set_panel_layout` (Rust commands, `bindings.ts`, `api.ts`) were
+  removed outright rather than left dormant: that whole path only ever persisted the
+  outer grid's flex weights, and the outer grid no longer exists. No other code read that
+  `meta` key.
+- The Recipes+Bazaar and Forge+Bazaar splits reuse a single extracted `BazaarDetailPane`
+  (pulled out of `BazaarPanel`'s own pre-existing list/chart split, which switched to using
+  it too) and call `getBazaarProduct(itemId)` directly — no item_id → bazaar product_id
+  normalization layer was built (SPEC.md's "Item ID mismatches" gotcha, §9, is still open;
+  building it was out of scope for a navigation/visual milestone). When an item isn't
+  bazaar-tradeable (a rare crafted component, a pet, an AH-only drill), the pane shows an
+  honest "No bazaar data for this item" rather than guessing. Live-CDP-verified both paths:
+  expanding Hyperion's Necron's Blade ingredient (not bazaar-tradeable) showed the empty
+  state; searching the Bazaar section for "Enchanted Diamond" and selecting it via the
+  palette showed the live buy/sell/chart data through the same component.
+- Bazaar rows had no `icon_path` at all before this milestone (Forge and Recipes already
+  had it via a separate `item_icons` join). Extended the same join
+  (`LATEST_SNAPSHOT_SELECT` in `db/queries.rs`) rather than inventing a second mechanism.
+  `bindings.ts` was regenerated live by the running `tauri dev` process (debug builds export
+  it on every launch) rather than hand-written, then diffed to confirm the change was
+  exactly the `icon_path` addition and nothing else -- `cargo test` (and so
+  `cargo test export_bindings`) is still broken on this machine per the existing §9 gotcha,
+  so this is the same workaround M3's notes already recorded.
+- Live-CDP-verified end to end, not just code-reviewed: every sidebar section renders
+  correctly in the new dark theme with zero component-level changes needed beyond the
+  global token swap (confirmed on Wiki's search results *and* a real rendered article via
+  `wikiArticle.css`'s pre-existing `var(--border)`/`var(--primary)`/`var(--muted-foreground)`
+  tokens, and on Logs' monospace output); a palette command (`bz enchanted diamond`)
+  correctly switches the active section before the target panel reacts; a forge-created
+  timer resolves and shows its recipe's icon (via the same `["forge-recipes"]` cache
+  ForgePanel/CommandPalette already populate — no new fetch), while a manual timer and every
+  calendar event stay icon-less.
 
 ### M4 — Profile & item valuation
 
@@ -1178,6 +1235,7 @@ Settled:
 | 11 | Vanilla item icon source | **Extract from the user's own local Minecraft install** (client jar in the default per-OS location); no bundled Mojang-derived sprite set, no third-party CDN — avoids any redistribution question. No install found → vanilla icons stay unavailable |
 | 14 | Is a Hypixel-pack icon tier worth the complexity? | **Yes, confirmed by measurement** — 836 of 4087 non-skull items improve (16 net-new, 820 upgraded from a mismatched vanilla icon to the real one), against real NEU-REPO data, a real pack snapshot, and a real vanilla jar. See §3.6 |
 | 13 | Hypixel-pack auto-discovery on a real machine | **Wired**, `find_hypixel_pack`: vanilla `server-resource-packs` first (unconfirmed populated, see §9), then Lunar Client's per-profile `downloads/` cache (confirmed against a real install via its `log.json` audit log). Re-discovered fresh every NEU-REPO sync — no separate polling mechanism needed. Known gap: an item already resolved via a worse tier before the pack was found is never revisited — see §3.6 |
+| 16 | M3.5 Stage 2 shell decisions | **Sidebar, one section full-window at a time** (VS Code/Discord-style), replacing the M0 always-visible `react-resizable-panels` grid entirely at the top level. **Mount strategy: hybrid** — every section unmounts on switch-away except webview-backed ones (Sky Mutations et al.), which stay mounted and are merely hidden via CSS so the embedded iframe and its own back/forward stack survive. **Split-view scoped to exactly two pairs**, both "an economy panel + the live bazaar price it's computed from": Recipes+Bazaar and Forge+Bazaar, via a shared `BazaarDetailPane` component, wired through each panel's *existing* expand-toggle interaction rather than a new click target. **Panel-layout persistence removed** (`get_panel_layout`/`set_panel_layout`) — it only ever persisted the outer grid's flex weights, which no longer exists. **Theme: committed dark-only**, gold = coin/value, cyan = data freshness, gain/loss kept as separate semantic tokens, Geist Mono added for tabular numerics. **M5 chat: persistent docked drawer** (not built yet — M5 doesn't exist; this only fixes where it will live) |
 
 Still open, defaults apply until you say otherwise:
 
