@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "cn";
@@ -30,12 +30,10 @@ export function TimersPanel() {
   const [repeat, setRepeat] = useState(false);
   const [notify, setNotify] = useState(true);
 
-  const rootRef = useRef<HTMLDivElement>(null);
   const focusTick = useUiStore((s) => s.timersFocusTick);
   const [flash, setFlash] = useState(false);
   useEffect(() => {
     if (focusTick === 0) return;
-    rootRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     setFlash(true);
     const timeout = setTimeout(() => setFlash(false), 800);
     return () => clearTimeout(timeout);
@@ -93,7 +91,6 @@ export function TimersPanel() {
 
   return (
     <div
-      ref={rootRef}
       className={cn("flex h-full flex-col transition-colors", flash && "bg-primary/10")}
     >
       <div className="flex items-center gap-2 border-b px-3 py-2">

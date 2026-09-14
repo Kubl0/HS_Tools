@@ -27,10 +27,10 @@ interface UiState {
    * the matching ExternalToolPanel (by panelId) navigates its iframe. */
   externalToolNavTarget: ExternalToolNavTarget | null;
   setExternalToolNavTarget: (target: ExternalToolNavTarget | null) => void;
-  /** Bumped by the `timers`/`events` palette commands -- every panel is
-   * already visible side by side (no panel-switcher exists yet, see
-   * docs/SPEC.md M3.5), so this just gives the Timers panel something to
-   * scroll into view / flash rather than a true "open panel" action. */
+  /** Bumped by the `timers`/`events` palette commands, alongside
+   * `setActiveSectionId("timers")` -- gives the Timers panel something to
+   * flash-highlight so switching sections still reads as a deliberate jump,
+   * not just a section change. */
   timersFocusTick: number;
   bumpTimersFocus: () => void;
 }

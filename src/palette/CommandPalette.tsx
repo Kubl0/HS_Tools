@@ -43,6 +43,7 @@ export function CommandPalette() {
   const paletteOpen = useUiStore((s) => s.paletteOpen);
   const setPaletteOpen = useUiStore((s) => s.setPaletteOpen);
   const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
+  const setActiveSectionId = useUiStore((s) => s.setActiveSectionId);
   const setSelectedBazaarProductId = useUiStore((s) => s.setSelectedBazaarProductId);
   const setRecipeNavTarget = useUiStore((s) => s.setRecipeNavTarget);
   const setForgeNavTarget = useUiStore((s) => s.setForgeNavTarget);
@@ -145,11 +146,27 @@ export function CommandPalette() {
                 <Settings />
                 <span>Settings</span>
               </CommandItem>
-              <CommandItem value="timers" onSelect={() => runCommand(bumpTimersFocus)}>
+              <CommandItem
+                value="timers"
+                onSelect={() =>
+                  runCommand(() => {
+                    setActiveSectionId("timers");
+                    bumpTimersFocus();
+                  })
+                }
+              >
                 <TimerIcon />
                 <span>Timers</span>
               </CommandItem>
-              <CommandItem value="events" onSelect={() => runCommand(bumpTimersFocus)}>
+              <CommandItem
+                value="events"
+                onSelect={() =>
+                  runCommand(() => {
+                    setActiveSectionId("timers");
+                    bumpTimersFocus();
+                  })
+                }
+              >
                 <CalendarClock />
                 <span>Upcoming events</span>
               </CommandItem>
@@ -162,9 +179,10 @@ export function CommandPalette() {
                   key={`${route.panelId}:${route.command}`}
                   value={route.command}
                   onSelect={() =>
-                    runCommand(() =>
-                      setExternalToolNavTarget({ panelId: route.panelId, url: route.url })
-                    )
+                    runCommand(() => {
+                      setActiveSectionId(route.panelId);
+                      setExternalToolNavTarget({ panelId: route.panelId, url: route.url });
+                    })
                   }
                 >
                   <Globe />
@@ -182,7 +200,12 @@ export function CommandPalette() {
                 <CommandItem
                   key={r.product_id}
                   value={r.product_id}
-                  onSelect={() => runCommand(() => setSelectedBazaarProductId(r.product_id))}
+                  onSelect={() =>
+                    runCommand(() => {
+                      setActiveSectionId("bazaar");
+                      setSelectedBazaarProductId(r.product_id);
+                    })
+                  }
                 >
                   <span>{r.name}</span>
                 </CommandItem>
@@ -196,9 +219,13 @@ export function CommandPalette() {
                   key={r.item_id}
                   value={r.item_id}
                   onSelect={() =>
-                    runCommand(() =>
-                      setRecipeNavTarget({ itemId: r.item_id, tab: inUsesMode ? "uses" : "recipe" })
-                    )
+                    runCommand(() => {
+                      setActiveSectionId("recipe");
+                      setRecipeNavTarget({
+                        itemId: r.item_id,
+                        tab: inUsesMode ? "uses" : "recipe",
+                      });
+                    })
                   }
                 >
                   <span>{r.name}</span>
@@ -212,7 +239,12 @@ export function CommandPalette() {
                 <CommandItem
                   key={r.id}
                   value={r.id}
-                  onSelect={() => runCommand(() => setForgeNavTarget(r.id))}
+                  onSelect={() =>
+                    runCommand(() => {
+                      setActiveSectionId("forge");
+                      setForgeNavTarget(r.id);
+                    })
+                  }
                 >
                   <span>{r.output_name}</span>
                 </CommandItem>
@@ -226,6 +258,7 @@ export function CommandPalette() {
                   value={`start-timer:${timerSpec}`}
                   onSelect={() =>
                     runCommand(() => {
+                      setActiveSectionId("timers");
                       api
                         .createTimer(parsedTimer.rest, parsedTimer.seconds, null, null, true)
                         .then(() => queryClient.invalidateQueries({ queryKey: ["timers"] }));
@@ -251,7 +284,10 @@ export function CommandPalette() {
                   key={`${r.source}:${r.title}`}
                   value={`${r.source}:${r.title}`}
                   onSelect={() =>
-                    runCommand(() => setWikiNavTarget({ source: r.source, title: r.title }))
+                    runCommand(() => {
+                      setActiveSectionId("wiki");
+                      setWikiNavTarget({ source: r.source, title: r.title });
+                    })
                   }
                 >
                   <span className="truncate">{r.title}</span>
