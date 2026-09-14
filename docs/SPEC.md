@@ -672,6 +672,14 @@ slots to 4 correctly highlights the top 4 rows and shows the "start now" strip, 
 regressions found; this is a live-behavior spot-check, not a re-run of the cross-checks already
 documented above.
 
+**Backlog note (not scheduled):** "Start now" is always the top-`slots` rows by
+`coins_per_hour_instant` (`ForgePanel.tsx`'s `startNow`) — there's no way to manually choose what
+to start instead. Surfaced during M3.5 Stage 2 verification, where a user asked for "a way to
+change forge items"; auto-rank sometimes picks something the player doesn't want to start right
+now. Explicitly out of scope for M3.5 (a Forge *behavior* change, not navigation/visual — that
+milestone excludes new features) and deferred to its own future milestone rather than sketched
+here.
+
 ### M3 — Wiki
 - [x] MediaWiki client for both wikis, 7-day HTML cache
 - [x] Services: `search_wiki`, `get_wiki_article`
