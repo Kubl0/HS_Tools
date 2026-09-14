@@ -137,7 +137,10 @@ export function CraftingGridView({
 
   return (
     <div>
-      <div className="grid grid-cols-3 gap-1">
+      {/* Fixed-size columns (not the default 1fr stretch) so slots stay
+       * Minecraft-inventory-sized regardless of how wide the pane is --
+       * a crafting grid doesn't grow with the window. */}
+      <div className="inline-grid grid-cols-[repeat(3,3.5rem)] gap-1">
         {Array.from({ length: GRID_CELL_COUNT }, (_, cellIndex) => {
           const ingredientIndex = grid[cellIndex] ?? null;
           const ingredient =

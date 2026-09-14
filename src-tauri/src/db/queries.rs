@@ -260,9 +260,11 @@ pub fn recipes_by_source_type(
 // --- item icons (ingest::icons) -------------------------------------------
 
 /// `(id, raw_json)` for every item with no `item_icons` row yet — the
-/// backfill queue. Once an item gets any row (even `status = 'unavailable'`),
-/// it's never re-attempted; a fresh NEU-REPO item shows up here naturally
-/// since it won't have a row.
+/// backfill queue. A fresh NEU-REPO item shows up here naturally since it
+/// won't have a row. Always attempted every sync, regardless of the
+/// signature-gating `items_below_best_tier` uses -- a brand new item has
+/// never been tried at all, so there's no "did anything change" question to
+/// ask first.
 pub fn items_missing_icons(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT i.id, i.raw_json FROM items i
@@ -271,6 +273,29 @@ pub fn items_missing_icons(conn: &Connection) -> rusqlite::Result<Vec<(String, S
     )?;
     let rows = stmt
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect();
+    rows
+}
+
+/// `(id, raw_json, prior_source)` for every item already resolved at a tier
+/// worse than the pipeline's ceiling -- `'vanilla'` or `status = 'unavailable'`
+/// (`'skull'` is excluded: skull-texture presence is a static property of the
+/// item's own NBT, not something that improves as new local resources are
+/// found, so those rows are already final). The caller only queries this when
+/// the Hypixel pack or vanilla jar's on-disk signature has changed since the
+/// last backfill -- see `ingest::icons`' revisit-gating comment -- since
+/// otherwise every row here would just re-resolve to the exact same result it
+/// already has, forever, for items that may never get a better one.
+pub fn items_below_best_tier(
+    conn: &Connection,
+) -> rusqlite::Result<Vec<(String, String, Option<String>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT i.id, i.raw_json, ic.source FROM items i
+         JOIN item_icons ic ON ic.item_id = i.id
+         WHERE ic.source = 'vanilla' OR ic.status = 'unavailable'",
+    )?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect();
     rows
 }

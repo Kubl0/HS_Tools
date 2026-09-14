@@ -75,6 +75,11 @@ use zip::ZipArchive;
 use crate::db::{now_unix, queries, Db};
 
 const ICON_DIR_NAME: &str = "icons";
+/// Stores `resource_signature`'s combined pack+jar fingerprint from the last
+/// backfill, gating `items_below_best_tier` (see that fn's doc comment and
+/// `backfill_icons_inner`) so a stable setup doesn't re-resolve thousands of
+/// already-final rows every sync forever.
+const ICON_TIER_SIGNATURE_META_KEY: &str = "icon_tier_signature";
 /// `textures.minecraft.net` publishes no documented rate limit; this is a
 /// one-time backfill plus small incremental top-ups (see module docs), not
 /// a per-poll operation, so a conservative pace costs nothing but a slower
@@ -253,6 +258,34 @@ fn find_matching_pack_in_dir(dir: &Path) -> Option<PathBuf> {
 
 /// Opens an identified pack file and builds its item index in one step, for
 /// use as `resolve_icon`'s `hypixel_pack` argument.
+/// Cheap "has this resource changed since last backfill" fingerprint for
+/// `items_below_best_tier`'s revisit gate: file path + size + mtime, not a
+/// content hash. Not cryptographic and not meant to be -- a false negative
+/// (a genuine change that happens to keep the same size and mtime) just
+/// means one sync's worth of potential improvement waits for the next
+/// actual change, never a regression, since an item already at a working
+/// tier is left untouched either way. `"none"` when the resource isn't
+/// found at all, so a none -> found transition (the pack getting
+/// discovered for the first time, which is exactly the gap this exists to
+/// close -- see SPEC.md decision #13's "known gap") is itself a change.
+fn resource_signature(path: Option<&Path>) -> String {
+    let Some(path) = path else {
+        return "none".to_string();
+    };
+    match fs::metadata(path) {
+        Ok(meta) => {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            format!("{}:{}:{}", path.display(), meta.len(), mtime)
+        }
+        Err(_) => "none".to_string(),
+    }
+}
+
 fn open_hypixel_pack(path: &Path) -> Option<HypixelPack> {
     let file = fs::File::open(path).ok()?;
     let mut archive = ZipArchive::new(file).ok()?;
@@ -692,19 +725,12 @@ async fn backfill_icons_inner(app: &AppHandle) -> Result<(), IconBackfillError> 
     let icon_dir = icon_dir(app)?;
     fs::create_dir_all(&icon_dir)?;
 
-    let pending: Vec<(String, String)> = {
-        let db = app.state::<Db>();
-        let conn = db.0.lock().expect("db mutex poisoned");
-        queries::items_missing_icons(&conn)?
-    };
-    if pending.is_empty() {
-        return Ok(());
-    }
-
-    let mut jar = find_minecraft_jar().and_then(|path| {
-        fs::File::open(&path)
-            .ok()
-            .and_then(|f| ZipArchive::new(f).ok())
+    // Discovery happens up front, before we know whether anything is
+    // pending, because the signature check below needs both paths
+    // regardless.
+    let jar_path = find_minecraft_jar();
+    let mut jar = jar_path.as_deref().and_then(|path| {
+        fs::File::open(path).ok().and_then(|f| ZipArchive::new(f).ok())
     });
     if jar.is_none() {
         tracing::info!(
@@ -716,9 +742,61 @@ async fn backfill_icons_inner(app: &AppHandle) -> Result<(), IconBackfillError> 
     // rather than cached across runs: the pack is confirmed stable between
     // real sessions, so this is cheap, and it's the natural way to notice a
     // newly-cached or updated copy without any separate polling mechanism.
-    let mut hypixel_pack = find_hypixel_pack().and_then(|path| open_hypixel_pack(&path));
+    let pack_path = find_hypixel_pack();
+    let mut hypixel_pack = pack_path.as_deref().and_then(open_hypixel_pack);
     if hypixel_pack.is_none() {
         tracing::info!("no cached Hypixel resource pack found; that tier will stay inert this run");
+    }
+
+    // Items already resolved at a worse tier (`items_below_best_tier`) only
+    // get re-attempted when the pack or jar's own on-disk fingerprint has
+    // changed since the last backfill -- otherwise every one of them would
+    // re-resolve to the exact same result, forever, including the majority
+    // that will never get a better tier because no matching texture exists
+    // for them anywhere. See `resource_signature` and that query's doc
+    // comment.
+    let current_signature = format!(
+        "pack={} jar={}",
+        resource_signature(pack_path.as_deref()),
+        resource_signature(jar_path.as_deref()),
+    );
+
+    let pending: Vec<(String, String, Option<String>)> = {
+        let db = app.state::<Db>();
+        let conn = db.0.lock().expect("db mutex poisoned");
+
+        let missing = queries::items_missing_icons(&conn)?
+            .into_iter()
+            .map(|(item_id, raw_json)| (item_id, raw_json, None));
+
+        let stored_signature = queries::get_meta(&conn, ICON_TIER_SIGNATURE_META_KEY)?;
+        let signature_changed = stored_signature.as_deref() != Some(current_signature.as_str());
+        // Deliberately logged before the query, not after, and on separate
+        // branches -- "skipped" must mean `items_below_best_tier` was never
+        // called at all, not just that it happened to return zero rows.
+        let revisit = if signature_changed && (hypixel_pack.is_some() || jar.is_some()) {
+            let revisit = queries::items_below_best_tier(&conn)?;
+            tracing::info!(
+                revisit_candidates = revisit.len(),
+                "icon backfill revisit: signature changed, querying items_below_best_tier"
+            );
+            revisit
+        } else {
+            tracing::info!(
+                signature_changed,
+                "icon backfill revisit: skipped, items_below_best_tier not queried"
+            );
+            Vec::new()
+        };
+
+        if signature_changed {
+            queries::set_meta(&conn, ICON_TIER_SIGNATURE_META_KEY, &current_signature)?;
+        }
+
+        missing.chain(revisit).collect()
+    };
+    if pending.is_empty() {
+        return Ok(());
     }
 
     let http = reqwest::Client::builder()
@@ -731,8 +809,9 @@ async fn backfill_icons_inner(app: &AppHandle) -> Result<(), IconBackfillError> 
 
     let mut ready = 0u32;
     let mut unavailable = 0u32;
+    let mut improved = 0u32;
 
-    for (item_id, raw_json) in pending {
+    for (item_id, raw_json, prior_source) in pending {
         let outcome = resolve_icon(
             &item_id,
             &raw_json,
@@ -766,6 +845,14 @@ async fn backfill_icons_inner(app: &AppHandle) -> Result<(), IconBackfillError> 
             }
         };
 
+        // Only meaningful for revisit candidates (`prior_source: Some(_)`);
+        // a brand new item has nothing to compare against.
+        if let Some(prior) = &prior_source {
+            if source != Some(prior.as_str()) {
+                improved += 1;
+            }
+        }
+
         let db = app.state::<Db>();
         let conn = db.0.lock().expect("db mutex poisoned");
         queries::upsert_item_icon(
@@ -778,7 +865,7 @@ async fn backfill_icons_inner(app: &AppHandle) -> Result<(), IconBackfillError> 
         )?;
     }
 
-    tracing::info!(ready, unavailable, "icon backfill complete");
+    tracing::info!(ready, unavailable, improved, "icon backfill complete");
     Ok(())
 }
 
