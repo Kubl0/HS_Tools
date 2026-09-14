@@ -1,3 +1,13 @@
+import {
+  BookOpen,
+  CalendarClock,
+  Coins,
+  Flame,
+  Grid2x2,
+  ScrollText,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { BazaarPanel } from "@/panels/bazaar/BazaarPanel";
 import { ExternalToolPanel } from "@/panels/external/ExternalToolPanel";
 import { EXTERNAL_TOOLS } from "@/panels/external/externalTools";
@@ -7,29 +17,45 @@ import { RecipePanel } from "@/panels/recipe/RecipePanel";
 import { TimersPanel } from "@/panels/timers/TimersPanel";
 import { WikiPanel } from "@/panels/wiki/WikiPanel";
 
+/** Sidebar section groups (docs/SPEC.md §8 M3.5 Stage 2), in display order. */
+export const SECTION_GROUPS = ["Market", "Crafting", "Reference", "System"] as const;
+export type SectionGroup = (typeof SECTION_GROUPS)[number];
+
 export interface PanelDefinition {
   id: string;
   title: string;
+  group: SectionGroup;
+  icon: LucideIcon;
   component: React.ComponentType;
 }
 
 // Every embedded external tool (docs/SPEC.md §3.5, §8 M3b) becomes a panel
 // entry automatically -- adding a new tool means one entry in
-// externalTools.ts, not a new component or a line here.
+// externalTools.ts, not a new component or a line here. `SectionOutlet`
+// tells these apart from every other entry by checking EXTERNAL_TOOLS
+// directly (see its own comment) rather than a field only it would read.
 const externalToolPanels: PanelDefinition[] = EXTERNAL_TOOLS.map((tool) => ({
   id: tool.id,
   title: tool.title,
+  group: "Reference",
+  icon: Wrench,
   component: () => <ExternalToolPanel tool={tool} />,
 }));
 
 // One entry per panel type. M4+ panels (auctions, profile, chat) register
 // here as they're built.
 export const PANEL_REGISTRY: PanelDefinition[] = [
-  { id: "bazaar", title: "Bazaar", component: BazaarPanel },
-  { id: "recipe", title: "Recipes", component: RecipePanel },
-  { id: "forge", title: "Forge", component: ForgePanel },
-  { id: "wiki", title: "Wiki", component: WikiPanel },
-  { id: "timers", title: "Timers", component: TimersPanel },
+  { id: "bazaar", title: "Bazaar", group: "Market", icon: Coins, component: BazaarPanel },
+  { id: "forge", title: "Forge", group: "Market", icon: Flame, component: ForgePanel },
+  { id: "recipe", title: "Recipes", group: "Crafting", icon: Grid2x2, component: RecipePanel },
+  { id: "wiki", title: "Wiki", group: "Reference", icon: BookOpen, component: WikiPanel },
+  {
+    id: "timers",
+    title: "Timers",
+    group: "Reference",
+    icon: CalendarClock,
+    component: TimersPanel,
+  },
   ...externalToolPanels,
-  { id: "logs", title: "Logs", component: LogViewerPanel },
+  { id: "logs", title: "Logs", group: "System", icon: ScrollText, component: LogViewerPanel },
 ];

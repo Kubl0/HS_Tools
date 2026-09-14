@@ -26,8 +26,6 @@ fn build_specta_builder() -> Builder<tauri::Wry> {
         commands::set_default_ign,
         commands::set_quick_forge_level,
         commands::set_forge_slot_count,
-        commands::get_panel_layout,
-        commands::set_panel_layout,
         commands::get_recent_logs,
         commands::get_bazaar_product,
         commands::search_bazaar,

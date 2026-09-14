@@ -27,13 +27,6 @@ export const api = {
   setCoflnetToken: (token: string) => unwrap(commands.setCoflnetToken(token)),
   clearCoflnetToken: () => unwrap(commands.clearCoflnetToken()),
   setDefaultIgn: (ign: string) => unwrap(commands.setDefaultIgn(ign)),
-  getPanelLayout: () => unwrap(commands.getPanelLayout()),
-  setPanelLayout: (layout: Record<string, number>) =>
-    unwrap(
-      commands.setPanelLayout(
-        layout as Parameters<typeof commands.setPanelLayout>[0],
-      ),
-    ),
   getRecentLogs: (maxLines: number) => unwrap(commands.getRecentLogs(maxLines)),
   getBazaarProduct: (productId: string) =>
     unwrap(commands.getBazaarProduct(productId)),

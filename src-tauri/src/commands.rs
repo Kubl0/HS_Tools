@@ -1,7 +1,6 @@
-use std::collections::HashMap;
 use tauri::State;
 
-use crate::db::{queries, Db};
+use crate::db::Db;
 use crate::logs::{self, LogDir};
 use crate::services::auctions;
 use crate::services::bazaar;
@@ -11,11 +10,6 @@ use crate::services::forge;
 use crate::services::timers;
 use crate::services::wiki;
 use crate::settings;
-
-const PANEL_LAYOUT_META_KEY: &str = "panel_layout";
-
-/// Panel id -> flexGrow value, matching react-resizable-panels' `Layout` type.
-pub type PanelLayout = HashMap<String, f64>;
 
 #[tauri::command]
 #[specta::specta]
@@ -67,25 +61,6 @@ pub fn set_quick_forge_level(db: State<'_, Db>, level: i32) -> Result<(), String
 pub fn set_forge_slot_count(db: State<'_, Db>, count: i32) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     settings::set_forge_slot_count(&conn, count).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn get_panel_layout(db: State<'_, Db>) -> Result<Option<PanelLayout>, String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    let raw = queries::get_meta(&conn, PANEL_LAYOUT_META_KEY).map_err(|e| e.to_string())?;
-    match raw {
-        Some(json) => serde_json::from_str(&json).map_err(|e| e.to_string()),
-        None => Ok(None),
-    }
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn set_panel_layout(db: State<'_, Db>, layout: PanelLayout) -> Result<(), String> {
-    let conn = db.0.lock().map_err(|e| e.to_string())?;
-    let json = serde_json::to_string(&layout).map_err(|e| e.to_string())?;
-    queries::set_meta(&conn, PANEL_LAYOUT_META_KEY, &json).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

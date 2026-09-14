@@ -19,6 +19,7 @@ dist-ssr
 /assets
 /.tmp-coverage
 /.tmp-fix*
+/.cdp-shots
 
 # Editor directories and files
 .vscode/*

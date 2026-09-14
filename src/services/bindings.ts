@@ -12,8 +12,6 @@ export const commands = {
 	setDefaultIgn: (ign: string) => typedError<null, string>(__TAURI_INVOKE("set_default_ign", { ign })),
 	setQuickForgeLevel: (level: number) => typedError<null, string>(__TAURI_INVOKE("set_quick_forge_level", { level })),
 	setForgeSlotCount: (count: number) => typedError<null, string>(__TAURI_INVOKE("set_forge_slot_count", { count })),
-	getPanelLayout: () => typedError<{ [key in string]: number | null } | null, string>(__TAURI_INVOKE("get_panel_layout")),
-	setPanelLayout: (layout: { [key in string]: number | null }) => typedError<null, string>(__TAURI_INVOKE("set_panel_layout", { layout })),
 	getRecentLogs: (maxLines: number) => typedError<string[], string>(__TAURI_INVOKE("get_recent_logs", { maxLines })),
 	getBazaarProduct: (productId: string) => typedError<{
 	product_id: string,

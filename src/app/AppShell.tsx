@@ -1,15 +1,15 @@
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { PanelGrid } from "./PanelGrid";
+import { Sidebar } from "./Sidebar";
+import { SectionOutlet } from "./SectionOutlet";
 import { SettingsDialog } from "./SettingsDialog";
 import { CommandPalette } from "@/palette/CommandPalette";
 
 export function AppShell() {
   return (
     <TooltipProvider>
-      <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
-        <div className="min-h-0 flex-1">
-          <PanelGrid />
-        </div>
+      <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+        <Sidebar />
+        <SectionOutlet />
       </div>
       <CommandPalette />
       <SettingsDialog />
