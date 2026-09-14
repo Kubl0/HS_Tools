@@ -1126,10 +1126,62 @@ reasoning. Total networth is deferred to M6 and is optional.
     null` in that case was dead code that never matched real data).
 
 **4b — NBT decode (`nbt.rs`)**
-- [ ] base64 → gunzip (`flate2`) → `fastnbt` deserialization
-- [ ] Decode inventory, armor, ender chest, backpacks, wardrobe, accessory bag, storage
-- [ ] Tolerant parsing: unknown tags ignored, missing tags optional, never panic
-- [ ] Snapshot fixtures in `tests/fixtures/` from real profiles; unit tests against them
+- [x] base64 → gunzip (`flate2`) → `fastnbt` deserialization
+- [x] Decode inventory, armor, ender chest, backpacks, wardrobe, accessory bag, storage
+- [x] Tolerant parsing: unknown tags ignored, missing tags optional, never panic
+- [x] Snapshot fixtures in `tests/fixtures/` from real profiles; unit tests against them
+
+**4b implementation notes:**
+- **Built and shipped without a working Hypixel API key**, same account-age-gate blocker as 4a
+  (§10 row 17, re-checked before starting per that row's own instruction — still not cleared).
+  `nbt.rs` decodes exactly two wire shapes that cover all 7 named containers: (a) a flat NBT root
+  `{ i: [stack, ...] }` — inventory, armor, ender chest, wardrobe, accessory bag, personal vault —
+  decoded by `decode_item_list`; (b) a map of `slot_index -> { type, data: <shape-a-blob> }` —
+  backpacks and (presumed) storage — decoded by `decode_container_map`. Two real primitives, not
+  seven per-container wrapper functions, since no caller for those exists yet (that's 4c's job
+  when it wires this into `ingest::profile`); the module doc comment documents which of the 7
+  containers maps to which primitive so 4c doesn't have to re-derive it.
+- **`decode_item_bytes` (base64+gunzip) was moved here from `ingest::hypixel`** (its only prior
+  caller, added in M2a for `extract_item_identity`) rather than duplicated — this is the "build on
+  top of this decode, not re-derive it" instruction M2a's own note left for M4b. `hypixel.rs` now
+  imports it; `extract_item_identity` and its auctions-tuned struct parsing were otherwise left
+  untouched, and its existing two unit tests still pass unmodified.
+- **Fixtures are generated, not captured from a live account** — same posture this codebase (see
+  `extract_item_identity_decodes_synthetic_item`, M2a) and the community-standard reference
+  project docs/SPEC.md §11 already names (`skyhelper-networth`'s own test suite does the same:
+  synthetic-but-real-schema NBT, not raw captured bytes) both already use for this exact decode
+  step. Field values for the 4 real fixtures in `tests/fixtures/` (`armor_boots.b64`,
+  `weapon_full_enchants.b64`, `wardrobe_skull_helmet.b64`, `item_list_multiple.b64`, each with a
+  `.provenance.md`) were hand-transcribed from 3 real items in
+  `github.com/Altpapier/SkyHelper-Networth`'s MIT-licensed `examples/items.json` (a real player's
+  decoded items, dated 2026-09-14), then re-encoded to genuine NBT bytes via `fastnbt::to_bytes` +
+  gzip + base64 (`nbt::fixture_gen::regenerate_fixtures`, an `#[ignore]`d one-time generator).
+- **Deliberately does not classify any slot as "empty."** While sourcing fixture values, the real
+  `inventory`/`equipment`/`wardrobe`/`accessories` container arrays in that same source JSON
+  showed inconsistent-looking empty-slot behavior (some containers far shorter than nominal
+  capacity; others dominated by items sharing Minecraft numeric id `397`, `SKULL_ITEM`) — and the
+  `397` signal turned out to be a red herring on closer inspection: it's simply how any
+  head-rendered item is encoded (the real `wardrobe[0]` item used as the `wardrobe_skull_helmet`
+  fixture is a genuine, fully valuable MYTHIC helmet using that same id, not a placeholder). Rather
+  than guess a rule that one of those two containers would silently get wrong, `decode_item_list`/
+  `decode_container_map` decode every wire entry into a real `ItemStack` unconditionally and leave
+  "what counts as empty" to whoever wires this into `ingest::profile` next (4c), ideally against a
+  live payload. See `nbt.rs`'s module doc comment and `docs/tasks/2026-09-14-m4b-nbt-decode.md`
+  (design decision 5) for the full reasoning.
+- **`cargo test` confirmed still broken on this machine**, identically to the existing §9 gotcha
+  (`STATUS_ENTRYPOINT_NOT_FOUND`). Verified via `cargo build --lib --tests` (compiles clean) and
+  `cargo clippy --all-targets -- -D warnings` (clean, after adding `#[allow(dead_code)] // reason`
+  to `nbt.rs`'s not-yet-consumed public surface — same precedent already used in
+  `ingest/calendar.rs`, `ingest/wiki.rs`, `services/forge.rs`). Additionally hand-verified the
+  actual decode logic (not just that it compiles) via two temporary, immediately-deleted
+  `[[bin]]` targets under `src/bin/` — a plain `fn main()` binary links the same way the
+  already-working `sbc.exe` does, unlike the broken test-harness shape, so this sidesteps the
+  gotcha entirely: one ran the fixture generator, the other called `decode_item_list`/
+  `decode_container_map` against the real fixtures and printed the results, which were checked by
+  hand against every fixture-based test's assertions before those assertions were written.
+- `services/items.rs`, named in this doc's repository-layout tree (§2) but not yet created, is
+  not part of 4b's scope — it isn't mentioned anywhere in the 4b/4c/4d checklists either; leaving
+  it for whichever milestone actually needs it (likely 4c, alongside `services/valuation.rs`).
 
 **4c — valuation engine (`services/valuation.rs`)** — the actual work
 - [ ] `value_item(item) -> ItemValuation` returning `{ base, modifiers[], total, unpriced[] }`
@@ -1367,7 +1419,7 @@ Still open, defaults apply until you say otherwise:
 | 9 | Project name | `sbc` placeholder |
 | 12 | Custom Minecraft install path (not auto-detected) | **Not yet settable** — no settings field exists; a non-default install location means vanilla icons stay unavailable until this is added |
 | 15 | Unified "asset sources" settings (manual jar path + manual pack path) | **Not yet built** — a manual override matters most as a fallback for a machine `find_hypixel_pack`/`find_minecraft_jar` can't auto-locate (e.g. an unsupported launcher); worth adding now that auto-discovery (#13) is live and its blind spots are known |
-| 17 | Hypixel Developer Dashboard key — 31-day account-age gate on this account | **Still blocked as of M4a's start.** Hypixel requires the requesting account to be at least 31 days old before it will issue a key from the dashboard; checked before starting M4a per this row and it hadn't cleared. M4a (§8) was built as far as possible without one — Mojang resolution and tracked-player persistence are keyless and fully live-verified; the keyed `/skyblock/profiles` fetch and its member-schema parsing are unverified (see the §9 gotcha) until a key exists. Re-check this row's status before starting 4b/4c if a key still isn't available — 4c's valuation engine needs real inventory NBT, which also comes from a keyed endpoint |
+| 17 | Hypixel Developer Dashboard key — 31-day account-age gate on this account | **Still blocked as of 4b's start.** Hypixel requires the requesting account to be at least 31 days old before it will issue a key from the dashboard; checked before starting M4a per this row and it hadn't cleared, re-checked with the user directly before starting 4b — still hadn't. M4a (§8) was built as far as possible without one — Mojang resolution and tracked-player persistence are keyless and fully live-verified; the keyed `/skyblock/profiles` fetch and its member-schema parsing are unverified (see the §9 gotcha) until a key exists. 4b (§8) shipped the same way: `nbt.rs`'s decode is grounded in a real third-party item dataset rather than a live payload, and is explicitly flagged unverified (see 4b's implementation notes). **Re-check this row's status before starting 4c** — its valuation engine is the first thing that will actually call `nbt.rs` against real inventory data, and is also where 4b's deliberately-unresolved "what counts as an empty slot" question needs a real answer |
 
 ---
 

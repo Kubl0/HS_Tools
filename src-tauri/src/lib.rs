@@ -2,6 +2,7 @@ mod commands;
 mod db;
 mod ingest;
 mod logs;
+mod nbt;
 mod recipe;
 mod services;
 mod settings;

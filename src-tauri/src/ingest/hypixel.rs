@@ -1,10 +1,7 @@
 use std::collections::HashMap;
-use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine as _;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
 use thiserror::Error;
@@ -12,6 +9,7 @@ use thiserror::Error;
 use crate::db::{now_unix, queries, Db};
 use crate::ingest::neu_repo::{extract_tier, strip_color_codes};
 use crate::ingest::HypixelClient;
+use crate::nbt::decode_item_bytes;
 
 const BAZAAR_URL: &str = "https://api.hypixel.net/v2/skyblock/bazaar";
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
@@ -189,14 +187,6 @@ struct NbtDisplay {
     name: Option<String>,
     #[serde(rename = "Lore", default)]
     lore: Vec<String>,
-}
-
-fn decode_item_bytes(b64: &str) -> Option<Vec<u8>> {
-    let compressed = BASE64.decode(b64).ok()?;
-    let mut decoder = flate2::read::GzDecoder::new(&compressed[..]);
-    let mut buf = Vec::new();
-    decoder.read_to_end(&mut buf).ok()?;
-    Some(buf)
 }
 
 /// Tolerant by design (see CLAUDE.md "Data safety"): any decode failure at
@@ -443,6 +433,8 @@ async fn sweep_auctions_once(app: &AppHandle, client: &HypixelClient) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use base64::Engine as _;
 
     /// Round-trips a synthetic item through the same encode Hypixel uses
     /// (gzip + NBT list-of-compounds under root tag "i") so a regression in
