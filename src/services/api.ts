@@ -73,6 +73,13 @@ export const api = {
   createForgeTimer: (recipeId: string, quickForgeLevel: number) =>
     unwrap(commands.createForgeTimer(recipeId, quickForgeLevel)),
   cancelTimer: (id: number) => unwrap(commands.cancelTimer(id)),
+  resolvePlayer: (ign: string) => unwrap(commands.resolvePlayer(ign)),
+  listProfiles: (ign: string) => unwrap(commands.listProfiles(ign)),
+  getProfile: (ign: string, profileName: string | null) =>
+    unwrap(commands.getProfile(ign, profileName)),
+  listTrackedPlayers: () => unwrap(commands.listTrackedPlayers()),
+  trackPlayer: (ign: string) => unwrap(commands.trackPlayer(ign)),
+  untrackPlayer: (uuid: string) => unwrap(commands.untrackPlayer(uuid)),
 };
 
 export type BazaarInterval = "5m" | "1h" | "1d";

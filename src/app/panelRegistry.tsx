@@ -5,6 +5,7 @@ import {
   Flame,
   Grid2x2,
   ScrollText,
+  User,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -13,12 +14,16 @@ import { ExternalToolPanel } from "@/panels/external/ExternalToolPanel";
 import { EXTERNAL_TOOLS } from "@/panels/external/externalTools";
 import { ForgePanel } from "@/panels/forge/ForgePanel";
 import { LogViewerPanel } from "@/panels/logs/LogViewerPanel";
+import { ProfilePanel } from "@/panels/profile/ProfilePanel";
 import { RecipePanel } from "@/panels/recipe/RecipePanel";
 import { TimersPanel } from "@/panels/timers/TimersPanel";
 import { WikiPanel } from "@/panels/wiki/WikiPanel";
 
-/** Sidebar section groups (docs/SPEC.md §8 M3.5 Stage 2), in display order. */
-export const SECTION_GROUPS = ["Market", "Crafting", "Reference", "System"] as const;
+/** Sidebar section groups (docs/SPEC.md §8 M3.5 Stage 2), in display order.
+ * "Player" added in M4a for the Profile panel -- distinct from "Crafting"
+ * (item/recipe economy) since it's about a specific player's own progress,
+ * not a shared market. */
+export const SECTION_GROUPS = ["Market", "Crafting", "Player", "Reference", "System"] as const;
 export type SectionGroup = (typeof SECTION_GROUPS)[number];
 
 export interface PanelDefinition {
@@ -42,12 +47,13 @@ const externalToolPanels: PanelDefinition[] = EXTERNAL_TOOLS.map((tool) => ({
   component: () => <ExternalToolPanel tool={tool} />,
 }));
 
-// One entry per panel type. M4+ panels (auctions, profile, chat) register
-// here as they're built.
+// One entry per panel type. M4+ panels (auctions, chat) register here as
+// they're built.
 export const PANEL_REGISTRY: PanelDefinition[] = [
   { id: "bazaar", title: "Bazaar", group: "Market", icon: Coins, component: BazaarPanel },
   { id: "forge", title: "Forge", group: "Market", icon: Flame, component: ForgePanel },
   { id: "recipe", title: "Recipes", group: "Crafting", icon: Grid2x2, component: RecipePanel },
+  { id: "profile", title: "Profile", group: "Player", icon: User, component: ProfilePanel },
   { id: "wiki", title: "Wiki", group: "Reference", icon: BookOpen, component: WikiPanel },
   {
     id: "timers",

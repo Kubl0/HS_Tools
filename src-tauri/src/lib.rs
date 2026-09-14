@@ -50,6 +50,12 @@ fn build_specta_builder() -> Builder<tauri::Wry> {
         commands::create_timer,
         commands::create_forge_timer,
         commands::cancel_timer,
+        commands::resolve_player,
+        commands::list_profiles,
+        commands::get_profile,
+        commands::list_tracked_players,
+        commands::track_player,
+        commands::untrack_player,
     ])
 }
 

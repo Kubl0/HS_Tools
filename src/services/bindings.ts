@@ -170,6 +170,44 @@ export const commands = {
 	data_age_seconds: number,
 } | null, string>(__TAURI_INVOKE("create_forge_timer", { recipeId, quickForgeLevel })),
 	cancelTimer: (id: number) => typedError<null, string>(__TAURI_INVOKE("cancel_timer", { id })),
+	resolvePlayer: (ign: string) => typedError<{
+	uuid: string,
+	ign: string,
+	/**
+	 *  Age of the cached IGN->UUID mapping (`0` when freshly resolved this
+	 *  call) — SPEC.md §5's "every return type carries `data_age_seconds`"
+	 *  rule matters here specifically: this mapping can legitimately be
+	 *  weeks old (see `MOJANG_CACHE_TTL_SECONDS`).
+	 */
+	data_age_seconds: number,
+} | null, string>(__TAURI_INVOKE("resolve_player", { ign })),
+	listProfiles: (ign: string) => typedError<ProfileRef[] | null, string>(__TAURI_INVOKE("list_profiles", { ign })),
+	getProfile: (ign: string, profileName: string | null) => typedError<{
+	profile_id: string,
+	cute_name: string | null,
+	game_mode: string | null,
+	player_uuid: string,
+	ign: string,
+	/**
+	 *  `None` means the player has the Skills API setting disabled — CLAUDE.md
+	 *  rule ("player has this disabled" in the UI, never zeros).
+	 */
+	skills: SkillsSummary | null,
+	slayers: SlayersSummary | null,
+	dungeons: DungeonsSummary | null,
+	/**  `None` means the player has the Collections API setting disabled. */
+	collections: CollectionsSummary | null,
+	hotm: HotmSummary | null,
+	data_age_seconds: number,
+} | null, string>(__TAURI_INVOKE("get_profile", { ign, profileName })),
+	listTrackedPlayers: () => typedError<TrackedPlayer[], string>(__TAURI_INVOKE("list_tracked_players")),
+	trackPlayer: (ign: string) => typedError<{
+	uuid: string,
+	ign: string,
+	/**  Unix seconds, `f64` per project IPC convention for timestamps. */
+	added_at: number | null,
+} | null, string>(__TAURI_INVOKE("track_player", { ign })),
+	untrackPlayer: (uuid: string) => typedError<null, string>(__TAURI_INVOKE("untrack_player", { uuid })),
 };
 
 /* Types */
@@ -239,6 +277,19 @@ export type Candle = {
 	data_age_seconds: number,
 };
 
+export type CollectionsSummary = {
+	/**
+	 *  Raw `item_id -> total collected amount`, exactly as Hypixel reports
+	 *  it — no tier interpretation (see module doc comment). `f64`, not
+	 *  `i64`: specta-typescript forbids exporting `i64` to TS (BigInt
+	 *  precision-loss guard, CLAUDE.md), and a lifetime collection total is
+	 *  an unbounded count in the same way a timestamp is, not a small
+	 *  bounded one — `f64` stays an exact integer well past any realistic
+	 *  collection amount.
+	 */
+	amounts: { [key in string]: number | null },
+};
+
 export type CostSource = "bazaar" | "bin" | 
 /**
  *  Nearest-rank median over completed sales in the last
@@ -260,6 +311,20 @@ export type CostSource = "bazaar" | "bin" |
  *  no priceable recipe route.
  */
 "unknown";
+
+export type DungeonClassesXp = {
+	healer: number | null,
+	mage: number | null,
+	berserk: number | null,
+	archer: number | null,
+	tank: number | null,
+};
+
+export type DungeonsSummary = {
+	catacombs_xp: number | null,
+	classes_xp: DungeonClassesXp,
+	selected_class: string | null,
+};
 
 export type ForgeIngredient = {
 	item_id: string,
@@ -335,6 +400,25 @@ export type ForgeRecipe = {
 	duration_verified: boolean,
 };
 
+export type HotmSummary = {
+	experience: number | null,
+	tokens_available: number | null,
+	/**
+	 *  `f64`, not `i64` — same BigInt-export reasoning as
+	 *  `CollectionsSummary.amounts` above; lifetime powder earned is
+	 *  unbounded, not a small bounded count.
+	 */
+	powder_mithril: number | null,
+	powder_gemstone: number | null,
+	powder_glacite: number | null,
+	/**
+	 *  Raw `node_id -> invested level`, exactly as Hypixel reports it — no
+	 *  HOTM-tree interpretation (node names/effects are a large static
+	 *  reference table, out of scope here; see module doc comment).
+	 */
+	nodes: { [key in string]: number },
+};
+
 export type ItemSummary = {
 	item_id: string,
 	name: string,
@@ -349,6 +433,18 @@ export type ItemSummary = {
 	icon_path: string | null,
 };
 
+export type PlayerRef = {
+	uuid: string,
+	ign: string,
+	/**
+	 *  Age of the cached IGN->UUID mapping (`0` when freshly resolved this
+	 *  call) — SPEC.md §5's "every return type carries `data_age_seconds`"
+	 *  rule matters here specifically: this mapping can legitimately be
+	 *  weeks old (see `MOJANG_CACHE_TTL_SECONDS`).
+	 */
+	data_age_seconds: number,
+};
+
 export type PriceQuote = {
 	item_id: string,
 	price: number | null,
@@ -359,6 +455,33 @@ export type PriceQuote = {
 	count: number | null,
 	item_name: string | null,
 	ends_at: number | null,
+	data_age_seconds: number,
+};
+
+export type ProfileRef = {
+	profile_id: string,
+	cute_name: string | null,
+	game_mode: string | null,
+	selected: boolean,
+	data_age_seconds: number,
+};
+
+export type ProfileSummary = {
+	profile_id: string,
+	cute_name: string | null,
+	game_mode: string | null,
+	player_uuid: string,
+	ign: string,
+	/**
+	 *  `None` means the player has the Skills API setting disabled — CLAUDE.md
+	 *  rule ("player has this disabled" in the UI, never zeros).
+	 */
+	skills: SkillsSummary | null,
+	slayers: SlayersSummary | null,
+	dungeons: DungeonsSummary | null,
+	/**  `None` means the player has the Collections API setting disabled. */
+	collections: CollectionsSummary | null,
+	hotm: HotmSummary | null,
 	data_age_seconds: number,
 };
 
@@ -498,6 +621,24 @@ export type SettingsStatus = {
 	forge_slot_count: number,
 };
 
+export type SkillXp = {
+	xp: number | null,
+};
+
+export type SkillsSummary = {
+	farming: SkillXp,
+	mining: SkillXp,
+	combat: SkillXp,
+	foraging: SkillXp,
+	fishing: SkillXp,
+	enchanting: SkillXp,
+	alchemy: SkillXp,
+	taming: SkillXp,
+	carpentry: SkillXp,
+	runecrafting: SkillXp,
+	social: SkillXp,
+};
+
 export type SkyBlockClock = {
 	year: number,
 	/**  1-12 (Early Spring .. Late Winter). */
@@ -510,6 +651,24 @@ export type SkyBlockClock = {
 	/**  0-59. */
 	minute: number,
 	data_age_seconds: number,
+};
+
+export type SlayerXp = {
+	xp: number | null,
+};
+
+export type SlayersSummary = {
+	zombie: SlayerXp,
+	spider: SlayerXp,
+	wolf: SlayerXp,
+	enderman: SlayerXp,
+	blaze: SlayerXp,
+	/**
+	 *  Added to Hypixel's slayer roster more recently than the other four —
+	 *  defaults to zero XP for any member data that predates it or omits
+	 *  it, same as any other unrecognized/missing field here.
+	 */
+	vampire: SlayerXp,
 };
 
 export type SpreadRow = {
@@ -544,6 +703,13 @@ export type Timer = {
 	 */
 	meta_json: string | null,
 	data_age_seconds: number,
+};
+
+export type TrackedPlayer = {
+	uuid: string,
+	ign: string,
+	/**  Unix seconds, `f64` per project IPC convention for timestamps. */
+	added_at: number | null,
 };
 
 export type WikiArticle = {

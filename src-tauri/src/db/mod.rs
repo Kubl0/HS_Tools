@@ -52,6 +52,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0011_calendar_event_ui_note",
         include_str!("migrations/0011_calendar_event_ui_note.sql"),
     ),
+    (
+        "0012_profiles",
+        include_str!("migrations/0012_profiles.sql"),
+    ),
 ];
 
 pub fn init(db_path: &Path) -> rusqlite::Result<Db> {

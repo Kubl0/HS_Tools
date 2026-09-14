@@ -49,6 +49,14 @@ fn is_set(user: &str) -> Result<bool, SettingsError> {
     }
 }
 
+fn get_value(user: &str) -> Result<Option<String>, SettingsError> {
+    match entry(user)?.get_password() {
+        Ok(v) => Ok(Some(v)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn clear(user: &str) -> Result<(), SettingsError> {
     match entry(user)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -79,6 +87,13 @@ pub fn set_hypixel_api_key(key: &str) -> Result<(), SettingsError> {
 
 pub fn clear_hypixel_api_key() -> Result<(), SettingsError> {
     clear(HYPIXEL_KEY_USER)
+}
+
+/// Internal-only accessor (never exposed to the frontend, unlike
+/// `SettingsStatus.hypixel_api_key_set`) -- the one place `services::profile`
+/// reads the key back out to attach to a keyed Hypixel request.
+pub(crate) fn get_hypixel_api_key() -> Result<Option<String>, SettingsError> {
+    get_value(HYPIXEL_KEY_USER)
 }
 
 pub fn set_coflnet_token(token: &str) -> Result<(), SettingsError> {

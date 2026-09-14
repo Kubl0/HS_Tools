@@ -995,3 +995,165 @@ pub fn reschedule_timer(
     )?;
     Ok(())
 }
+
+// --- Mojang UUID cache (docs/SPEC.md §8 M4a) ----------------------------
+
+pub struct MojangCacheRow {
+    pub uuid: String,
+    pub ign: String,
+    pub resolved_at: i64,
+}
+
+pub fn get_mojang_cache(
+    conn: &Connection,
+    ign_lower: &str,
+) -> rusqlite::Result<Option<MojangCacheRow>> {
+    conn.query_row(
+        "SELECT uuid, ign, resolved_at FROM mojang_uuid_cache WHERE ign_lower = ?1",
+        params![ign_lower],
+        |row| {
+            Ok(MojangCacheRow {
+                uuid: row.get(0)?,
+                ign: row.get(1)?,
+                resolved_at: row.get(2)?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn upsert_mojang_cache(
+    conn: &Connection,
+    ign_lower: &str,
+    uuid: &str,
+    ign: &str,
+    resolved_at: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO mojang_uuid_cache (ign_lower, uuid, ign, resolved_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(ign_lower) DO UPDATE SET
+            uuid = excluded.uuid, ign = excluded.ign, resolved_at = excluded.resolved_at",
+        params![ign_lower, uuid, ign, resolved_at],
+    )?;
+    Ok(())
+}
+
+// --- SkyBlock profiles cache (docs/SPEC.md §4, §8 M4a) ------------------
+
+pub struct ProfileRow {
+    pub profile_id: String,
+    pub player_uuid: String,
+    pub ign: String,
+    pub cute_name: Option<String>,
+    pub game_mode: Option<String>,
+    pub selected: bool,
+    pub data_json: String,
+    pub fetched_at: i64,
+}
+
+const PROFILE_COLUMNS: &str =
+    "profile_id, player_uuid, ign, cute_name, game_mode, selected, data_json, fetched_at";
+
+fn map_profile_row(row: &rusqlite::Row) -> rusqlite::Result<ProfileRow> {
+    Ok(ProfileRow {
+        profile_id: row.get(0)?,
+        player_uuid: row.get(1)?,
+        ign: row.get(2)?,
+        cute_name: row.get(3)?,
+        game_mode: row.get(4)?,
+        selected: row.get::<_, i64>(5)? != 0,
+        data_json: row.get(6)?,
+        fetched_at: row.get(7)?,
+    })
+}
+
+pub fn get_profiles_for_player(
+    conn: &Connection,
+    player_uuid: &str,
+) -> rusqlite::Result<Vec<ProfileRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {PROFILE_COLUMNS} FROM profiles WHERE player_uuid = ?1 ORDER BY selected DESC, cute_name ASC"
+    ))?;
+    let rows = stmt
+        .query_map(params![player_uuid], map_profile_row)?
+        .collect();
+    rows
+}
+
+/// Replaces every cached profile row for one player in a single transaction
+/// -- mirrors `replace_active_bins`'s delete-then-insert shape, scoped to
+/// `player_uuid` rather than the whole table (other players' cached rows
+/// are untouched).
+pub fn replace_profiles_for_player(
+    conn: &mut Connection,
+    player_uuid: &str,
+    rows: &[ProfileRow],
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        tx.execute(
+            "DELETE FROM profiles WHERE player_uuid = ?1",
+            params![player_uuid],
+        )?;
+        let mut stmt = tx.prepare(
+            "INSERT INTO profiles
+             (profile_id, player_uuid, ign, cute_name, game_mode, selected, data_json, fetched_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+        )?;
+        for r in rows {
+            stmt.execute(params![
+                r.profile_id,
+                r.player_uuid,
+                r.ign,
+                r.cute_name,
+                r.game_mode,
+                r.selected as i64,
+                r.data_json,
+                r.fetched_at,
+            ])?;
+        }
+    }
+    tx.commit()
+}
+
+// --- tracked players (docs/SPEC.md §8 M4a) -------------------------------
+
+pub struct TrackedPlayerRow {
+    pub uuid: String,
+    pub ign: String,
+    pub added_at: i64,
+}
+
+pub fn list_tracked_players(conn: &Connection) -> rusqlite::Result<Vec<TrackedPlayerRow>> {
+    let mut stmt =
+        conn.prepare("SELECT uuid, ign, added_at FROM tracked_players ORDER BY added_at ASC")?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(TrackedPlayerRow {
+                uuid: row.get(0)?,
+                ign: row.get(1)?,
+                added_at: row.get(2)?,
+            })
+        })?
+        .collect();
+    rows
+}
+
+pub fn add_tracked_player(
+    conn: &Connection,
+    uuid: &str,
+    ign: &str,
+    added_at: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO tracked_players (uuid, ign, added_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(uuid) DO UPDATE SET ign = excluded.ign",
+        params![uuid, ign, added_at],
+    )?;
+    Ok(())
+}
+
+pub fn remove_tracked_player(conn: &Connection, uuid: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM tracked_players WHERE uuid = ?1", params![uuid])?;
+    Ok(())
+}

@@ -1028,12 +1028,102 @@ The goal here is **per-item valuation**, not a total networth figure. See §11 f
 reasoning. Total networth is deferred to M6 and is optional.
 
 **4a — plumbing**
-- [ ] Mojang IGN→UUID resolution with a local cache
-- [ ] Keyed `/skyblock/profiles` fetch, on-demand + 10min TTL
-- [ ] Handle disabled API settings per-field; surface "player has this disabled" in the UI
+- [x] Mojang IGN→UUID resolution with a local cache
+- [x] Keyed `/skyblock/profiles` fetch, on-demand + 10min TTL
+- [x] Handle disabled API settings per-field; surface "player has this disabled" in the UI
       rather than rendering zeros
-- [ ] Profile panel: skills, slayers, dungeons, collections, HOTM
-- [ ] Multi-profile switcher; save tracked players
+- [x] Profile panel: skills, slayers, dungeons, collections, HOTM
+- [x] Multi-profile switcher; save tracked players
+
+**4a implementation notes:**
+- **Built and shipped without a working Hypixel API key.** Before starting, checked whether
+  the 31-day account-age gate on generating a key from the Developer Dashboard had cleared —
+  it hadn't. This gate isn't recorded anywhere else in this doc (there is no prior §10 #12/#15
+  about it; those numbers are the unrelated Minecraft-install-path decisions) — added here as
+  the first record of it, since a future session will hit the same question. Consequence:
+  `ingest::profile::fetch_profiles` (the keyed `/skyblock/profiles` call) has never been
+  exercised against a live response. Everything reachable without a key was built and
+  live-verified for real; everything downstream of the key is best-effort and explicitly
+  flagged — see below and the new §9 gotcha.
+- Two chained on-demand+TTL caches, both following the cache-or-fetch shape `services::wiki`
+  established for `wiki_cache` (M3): `mojang_uuid_cache` (IGN→UUID, keyless, 30-day soft
+  staleness window — usernames rarely change, but a stale mapping after a rename is a real if
+  rare risk a permanent cache would hide) and `profiles` (UUID→SkyBlock profiles, keyed,
+  10-minute TTL per this section's spec). `profiles.data_json` stores the *entire* raw member
+  object verbatim regardless of what gets parsed out of it — see the next point.
+- **Member-section parsing (skills/slayers/dungeons/collections/HOTM) is best-effort, not
+  verified against a live payload** — see the new §9 gotcha and `services/profile.rs`'s module
+  doc comment for the full reasoning. Concretely: raw XP/amounts/perk-levels are exposed
+  as-is; skill/slayer/dungeon *levels* and collection/HOTM-node *tiers* are deliberately **not**
+  computed, since each needs its own numeric threshold table that would otherwise have to be
+  guessed from memory rather than cross-checked against the game or wiki (CLAUDE.md's standing
+  rule for exactly this kind of data, already applied to forge durations and Quick Forge in
+  M2c). Every extractor degrades to `None`/zero on a missing or reshaped field rather than
+  panicking, and the raw JSON stays in `profiles.data_json` either way, so a wrong field-name
+  guess costs nothing permanent to fix.
+- `settings::get_hypixel_api_key()` added as an internal-only accessor (never exposed to the
+  frontend, unlike `SettingsStatus.hypixel_api_key_set`) — the stored key was previously
+  write-only; nothing had ever read it back out.
+- `CollectionsSummary.amounts` and `HotmSummary.powder_*` are `f64`, not `i64` — hit
+  specta-typescript's BigInt-export guard (CLAUDE.md) on the first `cargo run` bindings
+  regeneration attempt, same rule as the existing `i32`/`f64` IPC convention: a lifetime
+  collection/powder total is an unbounded count, not a small bounded one.
+- Added a `Player` sidebar group (`panelRegistry.tsx`) rather than filing Profile under
+  `Crafting` or `Reference` — it's about one specific player's own progress, not a shared
+  market or reference material, and M4d's item inspector will likely join it later.
+- No palette command added (`player <ign>` or similar) — not in this section's checklist, and
+  the sidebar already makes the panel one click away; can be added later if it turns out to be
+  wanted.
+- **Live-verified against the real running app via CDP** (same mechanism as every prior
+  milestone — `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`), against
+  this machine's real `sbc.db` and the real Mojang API (no key needed for that half):
+  resolving `Notch` returns his real UUID and renders the "resolved, but needs a Hypixel key"
+  blocked state with a working Settings-dialog link; a syntactically valid but nonexistent IGN
+  (`zzzNoSuchUserzzz`) renders an explicit not-found message; tracking and un-tracking a player
+  round-trip through the real `tracked_players` table (chip appears/disappears, survives the
+  query cache invalidation). The keyed half (profiles fetch, all five data sections, the
+  profile switcher) could not be live-verified this session for the reason above — that
+  remains open until a key is available.
+- One process-hygiene slip during this milestone's own verification, corrected before it did
+  any damage: an early `taskkill /IM msedgewebview2.exe` (following CLAUDE.md's leftover-webview
+  cleanup note literally) killed six WebView2 processes system-wide before checking their
+  parent process — they turned out to belong to Windows Search/Cortana, not sbc, and simply
+  respawned. No lasting effect, but the correct approach (used for the rest of the session) is
+  to resolve `sbc.exe`'s own PID first and `taskkill /T` that process tree specifically, never
+  the image name alone.
+- **Post-implementation review pass (`rules-check` agent) found two real correctness bugs, not
+  just schema-uncertainty — both fixed:**
+  1. `services::profile` looked up a player's own entry in a fetched profile's `members` map
+     using the *dashed* UUID `ingest::mojang` produces everywhere else. Hypixel is widely
+     documented (across third-party API clients) to key that map by the **undashed** 32-hex
+     UUID instead — if true, every profile lookup would have silently come back "no SkyBlock
+     profiles" for every real player, regardless of their actual data. Fixed via a new
+     `find_member` helper that tries the undashed form first, dashed as a fallback — like the
+     rest of this milestone's member-shape assumptions, not confirmed against a live payload
+     yet, but no longer confidently wrong in the one form nothing else in the codebase uses.
+  2. `resolve_player`'s `MojangError::NotFound` arm served a stale cached UUID mapping
+     unconditionally, with no staleness check at all — worse than the 30-day TTL it sits next
+     to, since by construction any cache entry reachable in that branch is already *past* that
+     TTL (the fresh-cache check earlier in the function already returns before ever calling
+     Mojang otherwise). A definitive Mojang 404 is treated as authoritative now (confirmed live
+     against the real API to be a reliable "no such account" signal, not a flaky one) — this
+     path now returns "not found" rather than presenting a mapping Mojang just said is no
+     longer valid.
+  - Also fixed from the same pass: `PlayerRef` and `ProfileRef` were missing
+    `data_age_seconds` (§5's "every return type carries" rule, missed on the first pass —
+    both can legitimately be cache-served and stale, so this isn't cosmetic); the Slayers
+    section's empty state claimed "this player has Slayer API disabled" copying the
+    Skills/Collections wording, but no Slayer API toggle is known to exist — changed to a
+    neutral "no data for this profile" so an unverified schema guess isn't presented as a
+    specific claim about the player; `ProfilePanel.tsx` had no `isError` handling anywhere,
+    so a real failure (rate limit, bad key, transient network error) rendered a silently blank
+    panel — every query now has an explicit error branch; the profile-switcher and summary
+    queries fired in parallel on a cache-miss, doubling a live Hypixel call for no benefit —
+    `summary` now waits on `profiles` succeeding first, and skips entirely when a player has
+    zero profiles (`services/profile.rs`, `list_profiles`'s own `Some(vec![])` vs `None`
+    distinction was also fixed for the same reason: it returns `Some(vec![])` for "resolved
+    player, zero profiles," never `None` — the earlier frontend check for `profiles.data ===
+    null` in that case was dead code that never matched real data).
 
 **4b — NBT decode (`nbt.rs`)**
 - [ ] base64 → gunzip (`flate2`) → `fastnbt` deserialization
@@ -1226,6 +1316,27 @@ reasoning. Total networth is deferred to M6 and is optional.
   future session must not report a milestone "tested" on the strength of unit tests alone while
   this gotcha still applies; re-run the exclusion checks above first if there's any doubt it's
   been resolved.
+- **The Hypixel `/skyblock/profiles` member-object schema used by `services::profile` (M4a) is
+  unverified against a live payload.** Built while this account's Hypixel Developer Dashboard
+  key request was still blocked by the 31-day account-age gate (§10 #17) — the field names
+  `extract_skills`/`extract_slayers`/`extract_dungeons`/`extract_collections`/`extract_hotm`
+  look for (`player_data.experience_skill_*`, `slayer.slayer_bosses.<boss>.xp`,
+  `dungeons.dungeon_types.catacombs.experience`, `dungeons.player_classes.<class>.experience`,
+  `collection`, `mining_core.*`) are best-effort from long-standing community documentation of
+  the API, not confirmed the way this project's other external-data assumptions have been
+  (forge durations against the wiki, calendar rules against `{{LiveCountdownBox}}` templates,
+  wiki timestamps against real fetched values). Every extractor is defensive by construction —
+  a missing/renamed top-level key makes the whole section `None` (renders as "player has this
+  disabled" rather than a wrong number), a missing/renamed leaf field inside a present section
+  defaults to zero, and the full raw member JSON is kept verbatim in `profiles.data_json`
+  regardless — so nothing is lost if a guess turns out wrong, but **do not treat any rendered
+  skill/slayer/dungeon/collection/HOTM number as confirmed fact** until this has been
+  cross-checked against a real fetch. The first session with a working key should: fetch one
+  real profile, diff its member JSON against what each extractor currently expects, and fix any
+  mismatch directly against ground truth rather than another guess. Skill/slayer/dungeon
+  *level* and collection/HOTM-node *tier* computation was deliberately left unbuilt for the same
+  reason (see the M4a implementation notes) — those need their own verified numeric tables, not
+  more schema guessing.
 
 ---
 
@@ -1256,6 +1367,7 @@ Still open, defaults apply until you say otherwise:
 | 9 | Project name | `sbc` placeholder |
 | 12 | Custom Minecraft install path (not auto-detected) | **Not yet settable** — no settings field exists; a non-default install location means vanilla icons stay unavailable until this is added |
 | 15 | Unified "asset sources" settings (manual jar path + manual pack path) | **Not yet built** — a manual override matters most as a fallback for a machine `find_hypixel_pack`/`find_minecraft_jar` can't auto-locate (e.g. an unsupported launcher); worth adding now that auto-discovery (#13) is live and its blind spots are known |
+| 17 | Hypixel Developer Dashboard key — 31-day account-age gate on this account | **Still blocked as of M4a's start.** Hypixel requires the requesting account to be at least 31 days old before it will issue a key from the dashboard; checked before starting M4a per this row and it hadn't cleared. M4a (§8) was built as far as possible without one — Mojang resolution and tracked-player persistence are keyless and fully live-verified; the keyed `/skyblock/profiles` fetch and its member-schema parsing are unverified (see the §9 gotcha) until a key exists. Re-check this row's status before starting 4b/4c if a key still isn't available — 4c's valuation engine needs real inventory NBT, which also comes from a keyed endpoint |
 
 ---
 

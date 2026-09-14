@@ -7,6 +7,7 @@ use crate::services::bazaar;
 use crate::services::calendar;
 use crate::services::craft;
 use crate::services::forge;
+use crate::services::profile;
 use crate::services::timers;
 use crate::services::wiki;
 use crate::settings;
@@ -300,4 +301,63 @@ pub fn create_forge_timer(
 pub fn cancel_timer(db: State<'_, Db>, id: i32) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     timers::cancel_timer(&conn, id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn resolve_player(
+    db: State<'_, Db>,
+    ign: String,
+) -> Result<Option<profile::PlayerRef>, String> {
+    profile::resolve_player(&db, &ign)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn list_profiles(
+    db: State<'_, Db>,
+    ign: String,
+) -> Result<Option<Vec<profile::ProfileRef>>, String> {
+    profile::list_profiles(&db, &ign)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_profile(
+    db: State<'_, Db>,
+    ign: String,
+    profile_name: Option<String>,
+) -> Result<Option<profile::ProfileSummary>, String> {
+    profile::get_profile(&db, &ign, profile_name.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn list_tracked_players(db: State<'_, Db>) -> Result<Vec<profile::TrackedPlayer>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    profile::list_tracked_players(&conn).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn track_player(
+    db: State<'_, Db>,
+    ign: String,
+) -> Result<Option<profile::TrackedPlayer>, String> {
+    profile::track_player(&db, &ign)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn untrack_player(db: State<'_, Db>, uuid: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    profile::untrack_player(&conn, &uuid).map_err(|e| e.to_string())
 }
