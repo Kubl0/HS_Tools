@@ -5,6 +5,10 @@ interface UiState {
   setPaletteOpen: (open: boolean) => void;
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+  /** Which sidebar section fills the window (docs/SPEC.md M3.5 Stage 2).
+   * Not persisted -- every launch starts on Bazaar. */
+  activeSectionId: string;
+  setActiveSectionId: (sectionId: string) => void;
   /** Set by the `bz <item>` palette command; the bazaar panel reflects it. */
   selectedBazaarProductId: string | null;
   setSelectedBazaarProductId: (productId: string | null) => void;
@@ -51,6 +55,8 @@ export const useUiStore = create<UiState>((set) => ({
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  activeSectionId: "bazaar",
+  setActiveSectionId: (sectionId) => set({ activeSectionId: sectionId }),
   selectedBazaarProductId: null,
   setSelectedBazaarProductId: (productId) => set({ selectedBazaarProductId: productId }),
   recipeNavTarget: null,
