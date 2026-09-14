@@ -6,6 +6,10 @@ interface RecipeRootViewProps {
   node: RecipeNode;
   showCost: boolean;
   onNavigate: (itemId: string) => void;
+  /** Fired when an ingredient is expanded, so the Recipes+Bazaar split view
+   * (docs/SPEC.md §8 M3.5 Stage 2) can preview its live price without
+   * navigating away from the tree. */
+  onPreviewItem?: (itemId: string) => void;
 }
 
 /**
@@ -21,6 +25,7 @@ export function RecipeRootView({
   node,
   showCost,
   onNavigate,
+  onPreviewItem,
 }: RecipeRootViewProps) {
   const hasCraftingRoute = node.routes.some((r) => r.grid !== null);
 
@@ -31,6 +36,7 @@ export function RecipeRootView({
         count={1}
         showCost={showCost}
         onNavigate={onNavigate}
+        onPreviewItem={onPreviewItem}
         defaultExpanded
         topLevel
       />

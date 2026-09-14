@@ -10,6 +10,9 @@ interface CraftingGridViewProps {
   route: RecipeRoute;
   showCost: boolean;
   onNavigate: (itemId: string) => void;
+  /** Fired when a cell is expanded, so the Recipes+Bazaar split view
+   * (docs/SPEC.md §8 M3.5 Stage 2) can preview its live price. */
+  onPreviewItem?: (itemId: string) => void;
 }
 
 const GRID_CELL_COUNT = 9;
@@ -123,6 +126,7 @@ export function CraftingGridView({
   route,
   showCost,
   onNavigate,
+  onPreviewItem,
 }: CraftingGridViewProps) {
   const [expandedCell, setExpandedCell] = useState<number | null>(null);
   const grid = route.grid ?? [];
@@ -147,9 +151,13 @@ export function CraftingGridView({
               showCost={showCost}
               isExpanded={expandedCell === cellIndex}
               onToggleExpand={() =>
-                setExpandedCell((current) =>
-                  current === cellIndex ? null : cellIndex,
-                )
+                setExpandedCell((current) => {
+                  const next = current === cellIndex ? null : cellIndex;
+                  if (next !== null && ingredient) {
+                    onPreviewItem?.(ingredient.node.item_id);
+                  }
+                  return next;
+                })
               }
               onNavigate={onNavigate}
             />
@@ -163,6 +171,7 @@ export function CraftingGridView({
             count={expandedIngredient.count}
             showCost={showCost}
             onNavigate={onNavigate}
+            onPreviewItem={onPreviewItem}
             defaultExpanded
           />
         </div>

@@ -10,9 +10,9 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
-import { api, type BazaarInterval } from "@/services/api";
+import { api } from "@/services/api";
 import { useUiStore } from "@/store/uiStore";
-import { BazaarHistoryChart } from "./BazaarHistoryChart";
+import { BazaarDetailPane } from "./BazaarDetailPane";
 import { formatAge, formatCount, formatPrice } from "./format";
 
 const DEBOUNCE_MS = 200;
@@ -60,7 +60,6 @@ export function BazaarPanel() {
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
-  const [chartInterval, setChartInterval] = useState<BazaarInterval>("1h");
 
   const selectedFromPalette = useUiStore((s) => s.selectedBazaarProductId);
   const setSelectedFromPalette = useUiStore((s) => s.setSelectedBazaarProductId);
@@ -199,18 +198,7 @@ export function BazaarPanel() {
           <>
             <ResizableHandle withHandle />
             <ResizablePanel id="bazaar-chart" minSize="25">
-              <div className="flex h-full flex-col">
-                <div className="border-b px-2 py-1 text-xs font-medium">
-                  {rows.find((r) => r.productId === selectedProductId)?.name ?? selectedProductId}
-                </div>
-                <div className="min-h-0 flex-1">
-                  <BazaarHistoryChart
-                    productId={selectedProductId}
-                    interval={chartInterval}
-                    onIntervalChange={setChartInterval}
-                  />
-                </div>
-              </div>
+              <BazaarDetailPane productId={selectedProductId} />
             </ResizablePanel>
           </>
         )}

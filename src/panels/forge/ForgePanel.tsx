@@ -6,11 +6,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/services/api";
 import type { ForgeRecipe } from "@/services/bindings";
 import { useUiStore } from "@/store/uiStore";
 import { iconSrc } from "@/lib/iconSrc";
+import { BazaarDetailPane } from "@/panels/bazaar/BazaarDetailPane";
 import { formatAge, formatPrice } from "@/panels/bazaar/format";
 import { formatDuration, formatHotm } from "./format";
 
@@ -19,6 +25,7 @@ const SLOT_SAVE_DEBOUNCE_MS = 500;
 
 interface Row {
   recipeId: string;
+  outputItem: string;
   outputName: string;
   iconPath: string | null;
   inputCost: number | null;
@@ -104,6 +111,7 @@ export function ForgePanel() {
     const recipe = recipesById.get(p.recipe_id);
     return {
       recipeId: p.recipe_id,
+      outputItem: p.output_item,
       outputName: p.output_name,
       iconPath: p.icon_path,
       inputCost: p.input_cost,
@@ -132,6 +140,8 @@ export function ForgePanel() {
       queryClient.invalidateQueries({ queryKey: ["timers"] });
     });
   }
+
+  const expandedOutputItem = rows.find((r) => r.recipeId === expandedId)?.outputItem ?? null;
 
   const slots = typeof slotCount === "number" ? slotCount : 0;
   const startNow = rows.slice(0, Math.max(slots, 0));
@@ -209,153 +219,165 @@ export function ForgePanel() {
         </div>
       )}
 
-      <ScrollArea className="min-h-0 flex-1">
-        <table className="w-full text-xs">
-          <thead className="sticky top-0 bg-background">
-            <tr className="border-b text-muted-foreground">
-              <th className="px-2 py-1.5 text-left font-medium">Item</th>
-              <th className="px-2 py-1.5 text-right font-medium">Duration</th>
-              <th className="px-2 py-1.5 text-right font-medium">Input cost</th>
-              <th className="px-2 py-1.5 text-right font-medium">Output (instant / order)</th>
-              <th className="px-2 py-1.5 text-right font-medium">Margin (instant / order)</th>
-              <th className="px-2 py-1.5 text-right font-medium">Coins/hr (instant / order)</th>
-              <th className="px-2 py-1.5 text-right font-medium">HotM</th>
-              <th className="px-2 py-1.5 text-right font-medium"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {ranked.isLoading && (
-              <tr>
-                <td colSpan={8} className="px-2 py-4 text-center text-muted-foreground">
-                  Loading...
-                </td>
+      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+        <ResizablePanel id="forge-table" minSize="30">
+        <ScrollArea className="h-full">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-background">
+              <tr className="border-b text-muted-foreground">
+                <th className="px-2 py-1.5 text-left font-medium">Item</th>
+                <th className="px-2 py-1.5 text-right font-medium">Duration</th>
+                <th className="px-2 py-1.5 text-right font-medium">Input cost</th>
+                <th className="px-2 py-1.5 text-right font-medium">Output (instant / order)</th>
+                <th className="px-2 py-1.5 text-right font-medium">Margin (instant / order)</th>
+                <th className="px-2 py-1.5 text-right font-medium">Coins/hr (instant / order)</th>
+                <th className="px-2 py-1.5 text-right font-medium">HotM</th>
+                <th className="px-2 py-1.5 text-right font-medium"></th>
               </tr>
-            )}
-            {!ranked.isLoading && rows.length === 0 && (
-              <tr>
-                <td colSpan={8} className="px-2 py-4 text-center text-muted-foreground">
-                  No forge recipes yet -- run a NEU-REPO sync.
-                </td>
-              </tr>
-            )}
-            {rows.map((row, index) => {
-              const icon = iconSrc(row.iconPath);
-              const expanded = expandedId === row.recipeId;
-              const startingNow = slots > 0 && index < slots;
-              return (
-                <Fragment key={row.recipeId}>
-                  <tr
-                    onClick={() => setExpandedId(expanded ? null : row.recipeId)}
-                    className={cn(
-                      "cursor-pointer border-b border-border/50 hover:bg-muted",
-                      highlightedId === row.recipeId && "bg-primary/10",
-                      startingNow && "bg-emerald-500/5",
-                    )}
-                  >
-                    <td className="px-2 py-1">
-                      <div className="flex items-center gap-1.5">
-                        {expanded ? (
-                          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
-                        ) : (
-                          <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
-                        )}
-                        {icon ? (
-                          <img
-                            src={icon}
-                            alt=""
-                            className="size-4 shrink-0 [image-rendering:pixelated]"
-                          />
-                        ) : null}
-                        <span className="font-medium">{row.outputName}</span>
-                      </div>
-                    </td>
-                    <td className="px-2 py-1 text-right tabular-nums">
-                      <span className="inline-flex items-center gap-1">
-                        {!row.durationVerified && (
-                          <TriangleAlert
-                            className="size-3 text-amber-500"
-                            aria-label="unverified duration"
-                          />
-                        )}
-                        {row.durationSecs !== null ? formatDuration(row.durationSecs) : "—"}
-                      </span>
-                    </td>
-                    <td className="px-2 py-1 text-right tabular-nums">
-                      {moneyCell(row.inputCost)}
-                    </td>
-                    <td className="px-2 py-1 text-right tabular-nums">
-                      {moneyCell(row.outputInstant)} / {moneyCell(row.outputOrder)}
-                    </td>
-                    <td className="px-2 py-1 text-right tabular-nums">
-                      {moneyCell(row.marginInstant)} / {moneyCell(row.marginOrder)}
-                    </td>
-                    <td className="px-2 py-1 text-right font-medium tabular-nums">
-                      {moneyCell(row.coinsPerHourInstant)} / {moneyCell(row.coinsPerHourOrder)}
-                    </td>
-                    <td className="px-2 py-1 text-right tabular-nums text-muted-foreground">
-                      {row.unlockHotm !== null ? (
-                        <span title={row.hotmNote ?? undefined}>
-                          {formatHotm(row.unlockHotm)}
-                          {row.hotmNote ? "*" : ""}
-                        </span>
-                      ) : (
-                        "—"
+            </thead>
+            <tbody>
+              {ranked.isLoading && (
+                <tr>
+                  <td colSpan={8} className="px-2 py-4 text-center text-muted-foreground">
+                    Loading...
+                  </td>
+                </tr>
+              )}
+              {!ranked.isLoading && rows.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-2 py-4 text-center text-muted-foreground">
+                    No forge recipes yet -- run a NEU-REPO sync.
+                  </td>
+                </tr>
+              )}
+              {rows.map((row, index) => {
+                const icon = iconSrc(row.iconPath);
+                const expanded = expandedId === row.recipeId;
+                const startingNow = slots > 0 && index < slots;
+                return (
+                  <Fragment key={row.recipeId}>
+                    <tr
+                      onClick={() => setExpandedId(expanded ? null : row.recipeId)}
+                      className={cn(
+                        "cursor-pointer border-b border-border/50 hover:bg-muted",
+                        highlightedId === row.recipeId && "bg-primary/10",
+                        startingNow && "bg-emerald-500/5",
                       )}
-                    </td>
-                    <td className="px-2 py-1 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title="Start a timer for this recipe"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStartForgeTimer(row.recipeId);
-                        }}
-                      >
-                        <Timer className="size-3.5" />
-                      </Button>
-                    </td>
-                  </tr>
-                  {expanded && (
-                    <tr className="border-b border-border/50 bg-muted/10">
-                      <td colSpan={8} className="px-4 py-2">
-                        {row.inputs.length === 0 ? (
-                          <span className="text-muted-foreground">No ingredients listed.</span>
+                    >
+                      <td className="px-2 py-1">
+                        <div className="flex items-center gap-1.5">
+                          {expanded ? (
+                            <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+                          )}
+                          {icon ? (
+                            <img
+                              src={icon}
+                              alt=""
+                              className="size-4 shrink-0 [image-rendering:pixelated]"
+                            />
+                          ) : null}
+                          <span className="font-medium">{row.outputName}</span>
+                        </div>
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          {!row.durationVerified && (
+                            <TriangleAlert
+                              className="size-3 text-amber-500"
+                              aria-label="unverified duration"
+                            />
+                          )}
+                          {row.durationSecs !== null ? formatDuration(row.durationSecs) : "—"}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums">
+                        {moneyCell(row.inputCost)}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums">
+                        {moneyCell(row.outputInstant)} / {moneyCell(row.outputOrder)}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums">
+                        {moneyCell(row.marginInstant)} / {moneyCell(row.marginOrder)}
+                      </td>
+                      <td className="px-2 py-1 text-right font-medium tabular-nums">
+                        {moneyCell(row.coinsPerHourInstant)} / {moneyCell(row.coinsPerHourOrder)}
+                      </td>
+                      <td className="px-2 py-1 text-right tabular-nums text-muted-foreground">
+                        {row.unlockHotm !== null ? (
+                          <span title={row.hotmNote ?? undefined}>
+                            {formatHotm(row.unlockHotm)}
+                            {row.hotmNote ? "*" : ""}
+                          </span>
                         ) : (
-                          <div className="flex flex-wrap gap-3">
-                            {row.inputs.map((ing) => {
-                              const ingIcon = iconSrc(ing.iconPath);
-                              return (
-                                <div key={ing.itemId} className="flex items-center gap-1.5">
-                                  {ingIcon ? (
-                                    <img
-                                      src={ingIcon}
-                                      alt=""
-                                      className="size-4 [image-rendering:pixelated]"
-                                    />
-                                  ) : null}
-                                  <span>
-                                    {ing.qty}× {ing.name}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                        {row.hotmNote && (
-                          <div className="mt-1 text-muted-foreground">
-                            Requires: {row.hotmNote}
-                          </div>
+                          "—"
                         )}
                       </td>
+                      <td className="px-2 py-1 text-right">
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Start a timer for this recipe"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartForgeTimer(row.recipeId);
+                          }}
+                        >
+                          <Timer className="size-3.5" />
+                        </Button>
+                      </td>
                     </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </ScrollArea>
+                    {expanded && (
+                      <tr className="border-b border-border/50 bg-muted/10">
+                        <td colSpan={8} className="px-4 py-2">
+                          {row.inputs.length === 0 ? (
+                            <span className="text-muted-foreground">No ingredients listed.</span>
+                          ) : (
+                            <div className="flex flex-wrap gap-3">
+                              {row.inputs.map((ing) => {
+                                const ingIcon = iconSrc(ing.iconPath);
+                                return (
+                                  <div key={ing.itemId} className="flex items-center gap-1.5">
+                                    {ingIcon ? (
+                                      <img
+                                        src={ingIcon}
+                                        alt=""
+                                        className="size-4 [image-rendering:pixelated]"
+                                      />
+                                    ) : null}
+                                    <span>
+                                      {ing.qty}× {ing.name}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {row.hotmNote && (
+                            <div className="mt-1 text-muted-foreground">
+                              Requires: {row.hotmNote}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </ScrollArea>
+      </ResizablePanel>
+        {expandedId && expandedOutputItem && (
+          <>
+            <ResizableHandle withHandle />
+            <ResizablePanel id="forge-bazaar-detail" minSize="25">
+              <BazaarDetailPane productId={expandedOutputItem} />
+            </ResizablePanel>
+          </>
+        )}
+      </ResizablePanelGroup>
     </div>
   );
 }

@@ -4,8 +4,14 @@ import { ArrowLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatAge } from "@/panels/bazaar/format";
+import { BazaarDetailPane } from "@/panels/bazaar/BazaarDetailPane";
 import { api } from "@/services/api";
 import { useUiStore } from "@/store/uiStore";
 import { RecipeRootView } from "./RecipeRootView";
@@ -25,6 +31,9 @@ export function RecipePanel() {
   const [navStack, setNavStack] = useState<string[]>([]);
   const [tab, setTab] = useState<Tab>("recipe");
   const [showCost, setShowCost] = useState(true);
+  /** Item currently previewed in the Bazaar split pane (docs/SPEC.md §8
+   * M3.5 Stage 2) -- set by expanding an ingredient, not navigation. */
+  const [previewItemId, setPreviewItemId] = useState<string | null>(null);
 
   const navTarget = useUiStore((s) => s.recipeNavTarget);
   const setNavTarget = useUiStore((s) => s.setRecipeNavTarget);
@@ -43,6 +52,10 @@ export function RecipePanel() {
   }, [query]);
 
   const currentItemId = navStack[navStack.length - 1] ?? null;
+
+  useEffect(() => {
+    setPreviewItemId(null);
+  }, [currentItemId]);
 
   const { data: searchResults } = useQuery({
     queryKey: ["recipe-item-search", debouncedQuery],
@@ -164,58 +177,71 @@ export function RecipePanel() {
             </div>
           </div>
 
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="p-2">
-              {tab === "recipe" && recipeLoading && (
-                <div className="text-xs text-muted-foreground">Loading...</div>
-              )}
-              {tab === "recipe" && !recipeLoading && recipeRoot === null && (
-                <div className="text-xs text-muted-foreground">
-                  Unknown item.
-                </div>
-              )}
-              {tab === "recipe" && recipeRoot && (
-                <RecipeRootView
-                  node={recipeRoot}
-                  showCost={showCost}
-                  onNavigate={navigate}
-                />
-              )}
-              {tab === "uses" && usesLoading && (
-                <div className="text-xs text-muted-foreground">Loading...</div>
-              )}
-              {tab === "uses" &&
-                !usesLoading &&
-                (usedBy?.length ?? 0) === 0 && (
-                  <div className="text-xs text-muted-foreground">
-                    Nothing in the recipe index uses this.
-                  </div>
-                )}
-              {tab === "uses" && usedBy && usedBy.length > 0 && (
-                <ul className="space-y-0.5">
-                  {usedBy.map((item) => (
-                    <li key={item.item_id}>
-                      <button
-                        type="button"
-                        onClick={() => navigate(item.item_id)}
-                        className="flex w-full items-center gap-1.5 truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted"
-                      >
-                        <span className="truncate">{item.name}</span>
-                        {item.tier && (
-                          <Badge
-                            variant="outline"
-                            className="shrink-0 font-normal text-muted-foreground"
+          <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+            <ResizablePanel id="recipe-tree" minSize="30">
+              <ScrollArea className="h-full">
+                <div className="p-2">
+                  {tab === "recipe" && recipeLoading && (
+                    <div className="text-xs text-muted-foreground">Loading...</div>
+                  )}
+                  {tab === "recipe" && !recipeLoading && recipeRoot === null && (
+                    <div className="text-xs text-muted-foreground">
+                      Unknown item.
+                    </div>
+                  )}
+                  {tab === "recipe" && recipeRoot && (
+                    <RecipeRootView
+                      node={recipeRoot}
+                      showCost={showCost}
+                      onNavigate={navigate}
+                      onPreviewItem={setPreviewItemId}
+                    />
+                  )}
+                  {tab === "uses" && usesLoading && (
+                    <div className="text-xs text-muted-foreground">Loading...</div>
+                  )}
+                  {tab === "uses" &&
+                    !usesLoading &&
+                    (usedBy?.length ?? 0) === 0 && (
+                      <div className="text-xs text-muted-foreground">
+                        Nothing in the recipe index uses this.
+                      </div>
+                    )}
+                  {tab === "uses" && usedBy && usedBy.length > 0 && (
+                    <ul className="space-y-0.5">
+                      {usedBy.map((item) => (
+                        <li key={item.item_id}>
+                          <button
+                            type="button"
+                            onClick={() => navigate(item.item_id)}
+                            className="flex w-full items-center gap-1.5 truncate rounded px-1.5 py-1 text-left text-xs hover:bg-muted"
                           >
-                            {item.tier}
-                          </Badge>
-                        )}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </ScrollArea>
+                            <span className="truncate">{item.name}</span>
+                            {item.tier && (
+                              <Badge
+                                variant="outline"
+                                className="shrink-0 font-normal text-muted-foreground"
+                              >
+                                {item.tier}
+                              </Badge>
+                            )}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </ScrollArea>
+            </ResizablePanel>
+            {previewItemId && (
+              <>
+                <ResizableHandle withHandle />
+                <ResizablePanel id="recipe-bazaar-detail" minSize="25">
+                  <BazaarDetailPane productId={previewItemId} />
+                </ResizablePanel>
+              </>
+            )}
+          </ResizablePanelGroup>
         </>
       )}
     </div>

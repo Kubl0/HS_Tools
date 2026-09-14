@@ -51,6 +51,11 @@ interface RecipeTreeNodeProps {
   count: number;
   showCost: boolean;
   onNavigate: (itemId: string) => void;
+  /** Fired when this node is expanded, so the Recipes+Bazaar split view
+   * (docs/SPEC.md §8 M3.5 Stage 2) can preview its live price. Threaded
+   * down to recursive children and CraftingGridView so expanding at any
+   * depth previews that ingredient. */
+  onPreviewItem?: (itemId: string) => void;
   defaultExpanded?: boolean;
   /**
    * True only for the single root invocation from RecipePanel. A top-level
@@ -67,6 +72,7 @@ export function RecipeTreeNode({
   count,
   showCost,
   onNavigate,
+  onPreviewItem,
   defaultExpanded = false,
   topLevel = false,
 }: RecipeTreeNodeProps) {
@@ -87,7 +93,14 @@ export function RecipeTreeNode({
       <div className="flex items-center gap-1.5 py-0.5">
         <button
           type="button"
-          onClick={() => hasChildren && setExpanded((e) => !e)}
+          onClick={() => {
+            if (!hasChildren) return;
+            setExpanded((e) => {
+              const next = !e;
+              if (next) onPreviewItem?.(node.item_id);
+              return next;
+            });
+          }}
           className={cn(
             "flex size-4 shrink-0 items-center justify-center text-muted-foreground",
             !hasChildren && "invisible",
@@ -168,6 +181,7 @@ export function RecipeTreeNode({
               route={route}
               showCost={showCost}
               onNavigate={onNavigate}
+              onPreviewItem={onPreviewItem}
             />
           ) : route.ingredients.length > 0 ? (
             route.ingredients.map((ing, i) => (
@@ -177,6 +191,7 @@ export function RecipeTreeNode({
                 count={ing.count}
                 showCost={showCost}
                 onNavigate={onNavigate}
+                onPreviewItem={onPreviewItem}
               />
             ))
           ) : (
