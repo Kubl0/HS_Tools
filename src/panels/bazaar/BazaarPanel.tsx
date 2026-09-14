@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/resizable";
 import { api } from "@/services/api";
 import { useUiStore } from "@/store/uiStore";
+import { iconSrc } from "@/lib/iconSrc";
 import { BazaarDetailPane } from "./BazaarDetailPane";
 import { formatAge, formatCount, formatPrice } from "./format";
 
@@ -25,6 +26,7 @@ type SortDir = "asc" | "desc";
 interface Row {
   productId: string;
   name: string;
+  iconPath: string | null;
   /** null when Hypixel's price is missing/non-finite — render as unavailable, never as 0. */
   buyPrice: number | null;
   sellPrice: number | null;
@@ -86,6 +88,7 @@ export function BazaarPanel() {
   const rows: Row[] = (data ?? []).map((q) => ({
     productId: q.product_id,
     name: q.name,
+    iconPath: q.icon_path,
     buyPrice: q.buy_price,
     sellPrice: q.sell_price,
     spread: q.buy_price !== null && q.sell_price !== null ? q.buy_price - q.sell_price : null,
@@ -172,7 +175,9 @@ export function BazaarPanel() {
                       </td>
                     </tr>
                   )}
-                  {sorted.map((row) => (
+                  {sorted.map((row) => {
+                    const icon = iconSrc(row.iconPath);
+                    return (
                     <tr
                       key={row.productId}
                       onClick={() => setSelectedProductId(row.productId)}
@@ -181,14 +186,26 @@ export function BazaarPanel() {
                         selectedProductId === row.productId && "bg-muted"
                       )}
                     >
-                      <td className="px-2 py-1 font-medium">{row.name}</td>
+                      <td className="px-2 py-1 font-medium">
+                        <div className="flex items-center gap-1.5">
+                          {icon ? (
+                            <img
+                              src={icon}
+                              alt=""
+                              className="size-4 shrink-0 [image-rendering:pixelated]"
+                            />
+                          ) : null}
+                          <span className="truncate">{row.name}</span>
+                        </div>
+                      </td>
                       <td className="px-2 py-1 text-right tabular-nums">{priceCell(row.buyPrice)}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{priceCell(row.sellPrice)}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{priceCell(row.spread)}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{formatCount(row.buyOrders)}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{formatCount(row.sellOrders)}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </ScrollArea>

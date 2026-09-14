@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "cn";
@@ -6,7 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/services/api";
+import type { ForgeRecipe, Timer } from "@/services/bindings";
 import { useUiStore } from "@/store/uiStore";
+import { iconSrc } from "@/lib/iconSrc";
 import { formatDuration } from "@/panels/forge/format";
 import { parseLeadingDuration } from "./parseDuration";
 
@@ -20,6 +22,18 @@ function formatRemaining(targetAt: number, now: number) {
   const diff = targetAt - now;
   if (diff <= 0) return "now";
   return formatDuration(diff);
+}
+
+/** `Timer.meta_json` is opaque JSON, kind-specific (bindings.ts) -- tolerant
+ * parse, never throw on a malformed/foreign shape. */
+function forgeRecipeId(timer: Timer): string | null {
+  if (timer.kind !== "forge" || !timer.meta_json) return null;
+  try {
+    const meta = JSON.parse(timer.meta_json) as { recipe_id?: unknown };
+    return typeof meta.recipe_id === "string" ? meta.recipe_id : null;
+  } catch {
+    return null;
+  }
 }
 
 export function TimersPanel() {
@@ -49,6 +63,21 @@ export function TimersPanel() {
     queryFn: api.listTimers,
     refetchInterval: 5000,
   });
+
+  const hasForgeTimer = (timers.data ?? []).some((t) => t.kind === "forge");
+  // Same query key ForgePanel/CommandPalette already populate -- a forge
+  // timer's icon comes from the already-cached recipe list, no new fetch.
+  const forgeRecipes = useQuery({
+    queryKey: ["forge-recipes"],
+    queryFn: api.listForgeRecipes,
+    enabled: hasForgeTimer,
+    staleTime: 5 * 60_000,
+  });
+  const forgeRecipesById = useMemo(() => {
+    const map = new Map<string, ForgeRecipe>();
+    for (const r of forgeRecipes.data ?? []) map.set(r.id, r);
+    return map;
+  }, [forgeRecipes.data]);
 
   const clock = useQuery({
     queryKey: CLOCK_QUERY_KEY,
@@ -147,7 +176,10 @@ export function TimersPanel() {
             <div className="py-2 text-xs text-muted-foreground">No active timers.</div>
           ) : (
             <ul className="space-y-1">
-              {(timers.data ?? []).map((t) => (
+              {(timers.data ?? []).map((t) => {
+                const recipeId = forgeRecipeId(t);
+                const icon = recipeId ? iconSrc(forgeRecipesById.get(recipeId)?.icon_path ?? null) : null;
+                return (
                 <li
                   key={t.id}
                   className="flex items-center gap-2 rounded-sm border border-border/50 px-2 py-1 text-xs"
@@ -155,6 +187,9 @@ export function TimersPanel() {
                   <Badge variant="outline" className="font-normal capitalize text-muted-foreground">
                     {t.kind}
                   </Badge>
+                  {icon ? (
+                    <img src={icon} alt="" className="size-4 shrink-0 [image-rendering:pixelated]" />
+                  ) : null}
                   <span className="min-w-0 flex-1 truncate font-medium">{t.label}</span>
                   <span className="tabular-nums text-muted-foreground">
                     {formatRemaining(t.target_at ?? 0, now)}
@@ -173,7 +208,8 @@ export function TimersPanel() {
                     <X className="size-3.5" />
                   </Button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>

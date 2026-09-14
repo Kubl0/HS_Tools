@@ -16,6 +16,11 @@ export const commands = {
 	getBazaarProduct: (productId: string) => typedError<{
 	product_id: string,
 	name: string,
+	/**
+	 *  Absolute path to the locally-cached icon file, or `None` if
+	 *  unavailable -- see `ItemSummary::icon_path`.
+	 */
+	icon_path: string | null,
 	buy_price: number | null,
 	sell_price: number | null,
 	buy_volume: number,
@@ -181,6 +186,11 @@ export type AuctionStats = {
 export type BazaarQuote = {
 	product_id: string,
 	name: string,
+	/**
+	 *  Absolute path to the locally-cached icon file, or `None` if
+	 *  unavailable -- see `ItemSummary::icon_path`.
+	 */
+	icon_path: string | null,
 	buy_price: number | null,
 	sell_price: number | null,
 	buy_volume: number,

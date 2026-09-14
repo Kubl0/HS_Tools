@@ -26,6 +26,9 @@ pub enum BazaarError {
 pub struct BazaarQuote {
     pub product_id: String,
     pub name: String,
+    /// Absolute path to the locally-cached icon file, or `None` if
+    /// unavailable -- see `ItemSummary::icon_path`.
+    pub icon_path: Option<String>,
     pub buy_price: f64,
     pub sell_price: f64,
     pub buy_volume: i32,
@@ -39,11 +42,12 @@ pub struct BazaarQuote {
 }
 
 impl BazaarQuote {
-    fn from_row(row: queries::BazaarSnapshotRow, name: String) -> Self {
+    fn from_row(row: queries::BazaarSnapshotRow, name: String, icon_path: Option<String>) -> Self {
         let data_age_seconds = (now_unix() - row.ts).max(0) as i32;
         Self {
             product_id: row.product_id,
             name,
+            icon_path,
             buy_price: row.buy_price,
             sell_price: row.sell_price,
             buy_volume: row.buy_volume as i32,
@@ -92,7 +96,7 @@ pub fn get_bazaar_product(
     product_id: &str,
 ) -> Result<Option<BazaarQuote>, BazaarError> {
     Ok(queries::latest_bazaar_snapshot_for(conn, product_id)?
-        .map(|(row, name)| BazaarQuote::from_row(row, name)))
+        .map(|(row, name, icon_path)| BazaarQuote::from_row(row, name, icon_path)))
 }
 
 pub fn search_bazaar(
@@ -105,7 +109,7 @@ pub fn search_bazaar(
     if query.trim().is_empty() {
         let mut quotes: Vec<BazaarQuote> = candidates
             .into_iter()
-            .map(|(row, name)| BazaarQuote::from_row(row, name))
+            .map(|(row, name, icon_path)| BazaarQuote::from_row(row, name, icon_path))
             .collect();
         quotes.sort_by(|a, b| a.name.cmp(&b.name));
         quotes.truncate(limit);
@@ -113,23 +117,23 @@ pub fn search_bazaar(
     }
 
     let matcher = SkimMatcherV2::default();
-    let mut scored: Vec<(i64, queries::BazaarSnapshotRow, String)> = candidates
+    let mut scored: Vec<(i64, queries::BazaarSnapshotRow, String, Option<String>)> = candidates
         .into_iter()
-        .filter_map(|(row, name)| {
+        .filter_map(|(row, name, icon_path)| {
             let score = matcher
                 .fuzzy_match(&name, query)
                 .into_iter()
                 .chain(matcher.fuzzy_match(&row.product_id, query))
                 .max()?;
-            Some((score, row, name))
+            Some((score, row, name, icon_path))
         })
         .collect();
-    scored.sort_by_key(|(score, _, _)| std::cmp::Reverse(*score));
+    scored.sort_by_key(|(score, _, _, _)| std::cmp::Reverse(*score));
     scored.truncate(limit);
 
     Ok(scored
         .into_iter()
-        .map(|(_, row, name)| BazaarQuote::from_row(row, name))
+        .map(|(_, row, name, icon_path)| BazaarQuote::from_row(row, name, icon_path))
         .collect())
 }
 
@@ -170,7 +174,7 @@ pub fn get_bazaar_spreads(
     let candidates = queries::latest_bazaar_snapshots(conn)?;
     let mut rows: Vec<SpreadRow> = candidates
         .into_iter()
-        .filter_map(|(row, name)| {
+        .filter_map(|(row, name, _icon_path)| {
             let liquidity = row.buy_moving_week.min(row.sell_moving_week);
             if liquidity < min_volume {
                 return None;

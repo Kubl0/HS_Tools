@@ -355,10 +355,13 @@ pub fn insert_bazaar_snapshots(
 
 const LATEST_SNAPSHOT_SELECT: &str = "SELECT bs.product_id, bs.ts, bs.buy_price, bs.sell_price, \
     bs.buy_volume, bs.sell_volume, bs.buy_orders, bs.sell_orders, bs.buy_moving_week, bs.sell_moving_week, \
-    COALESCE(i.name, bs.product_id) \
-    FROM bazaar_snapshots bs LEFT JOIN items i ON i.id = bs.product_id";
+    COALESCE(i.name, bs.product_id), ic.icon_path \
+    FROM bazaar_snapshots bs LEFT JOIN items i ON i.id = bs.product_id \
+    LEFT JOIN item_icons ic ON ic.item_id = bs.product_id";
 
-fn map_latest_snapshot_row(row: &rusqlite::Row) -> rusqlite::Result<(BazaarSnapshotRow, String)> {
+fn map_latest_snapshot_row(
+    row: &rusqlite::Row,
+) -> rusqlite::Result<(BazaarSnapshotRow, String, Option<String>)> {
     Ok((
         BazaarSnapshotRow {
             product_id: row.get(0)?,
@@ -373,13 +376,15 @@ fn map_latest_snapshot_row(row: &rusqlite::Row) -> rusqlite::Result<(BazaarSnaps
             sell_moving_week: row.get(9)?,
         },
         row.get(10)?,
+        row.get(11)?,
     ))
 }
 
-/// Latest snapshot per product, joined with the item name when known.
+/// Latest snapshot per product, joined with the item name and icon path
+/// (`item_icons`, see migration 0005) when known.
 pub fn latest_bazaar_snapshots(
     conn: &Connection,
-) -> rusqlite::Result<Vec<(BazaarSnapshotRow, String)>> {
+) -> rusqlite::Result<Vec<(BazaarSnapshotRow, String, Option<String>)>> {
     let sql = format!(
         "{LATEST_SNAPSHOT_SELECT}
          JOIN (SELECT product_id, MAX(ts) AS ts FROM bazaar_snapshots GROUP BY product_id) latest
@@ -393,7 +398,7 @@ pub fn latest_bazaar_snapshots(
 pub fn latest_bazaar_snapshot_for(
     conn: &Connection,
     product_id: &str,
-) -> rusqlite::Result<Option<(BazaarSnapshotRow, String)>> {
+) -> rusqlite::Result<Option<(BazaarSnapshotRow, String, Option<String>)>> {
     let sql =
         format!("{LATEST_SNAPSHOT_SELECT} WHERE bs.product_id = ?1 ORDER BY bs.ts DESC LIMIT 1");
     conn.query_row(&sql, params![product_id], map_latest_snapshot_row)

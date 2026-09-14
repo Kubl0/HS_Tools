@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type BazaarInterval } from "@/services/api";
+import { iconSrc } from "@/lib/iconSrc";
 import { BazaarHistoryChart } from "./BazaarHistoryChart";
 import { formatAge, formatPrice } from "./format";
 
@@ -38,10 +39,17 @@ export function BazaarDetailPane({ productId }: BazaarDetailPaneProps) {
     );
   }
 
+  const icon = iconSrc(quote.icon_path);
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between gap-2 border-b px-2 py-1.5">
-        <span className="truncate text-xs font-medium">{quote.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5 truncate text-xs font-medium">
+          {icon ? (
+            <img src={icon} alt="" className="size-4 shrink-0 [image-rendering:pixelated]" />
+          ) : null}
+          <span className="truncate">{quote.name}</span>
+        </span>
         <span className="shrink-0 text-[10px] text-muted-foreground">
           {formatAge(quote.data_age_seconds)}
         </span>
