@@ -195,8 +195,16 @@ checked as a control — their NEU ids already match the pack's basename exactly
 resolve via `hypixel_pack` today, confirming the mismatch is specific to the rows above,
 not a systemic naming-convention difference across every fuel tank.
 
-Per `docs/POST_M4_FIXES.md` §1's classification, this is "document the mapping" scope, not
-a code change — there's no cheap general rule that would derive these (unlike the
-`ItemModel` fix in §3.6's module docs, which fixes a whole *class* of vanilla-tier misses at
-once), so a hardcoded per-item alias table would be the only way to act on this, and that's
-deliberately left for a future pass rather than bundled into the post-M4 batch.
+**Superseded.** This section originally concluded a hardcoded per-item alias table was the
+only way to act on this — that turned out to be wrong. `docs/ICON_AUDIT_FINDINGS.md` §3
+found all four rows above (plus 218 more) share one real root cause: each item's own nbttag
+`ItemModel` data-component already names the pack's exact basename directly
+(`ItemModel:"hypixel_skyblock:item/combat_1/arachnes_calling"` for `ARACHNE_KEEPER_FRAGMENT`,
+etc.) — a general, cheap rule after all, just one the resolver wasn't reading for this
+purpose yet. Fixed in `resolve_icon`/`resolve_hypixel_pack_png_by_item_model`: when
+`ItemModel` is itself `hypixel_skyblock:`-namespaced, it's resolved directly against the
+pack — tried *before* the `item_id`-basename index, not merely as a fallback when the index
+misses, since the same signal also disambiguates the §4 opal-gem basename collision (the
+index there doesn't miss, it just silently keeps the wrong of two colliding entries). No
+alias table exists or is needed; the four rows above now resolve correctly like any other
+`hypixel_pack`-tier item. See `docs/SPEC.md` §3.6/§9 and §10 row #19 for the shipped fix.

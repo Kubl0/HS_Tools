@@ -32,6 +32,17 @@
 //!    makes this "poll every sync" rather than a one-time check — cheap
 //!    since the pack is confirmed stable session-to-session. Coverage
 //!    confirmed worth the complexity against real data — see SPEC.md §3.6.
+//!    Resolved via the nbttag's own `ItemModel` value directly, when it's
+//!    itself `hypixel_skyblock:`-namespaced (`resolve_hypixel_pack_png_by_item_model`)
+//!    — the more authoritative signal, tried first — falling back to
+//!    `item_id`'s lowercased basename against the pack's own index
+//!    (`resolve_hypixel_pack_png`) when `ItemModel` doesn't resolve. Both
+//!    exist because NEU-REPO's id and the pack's own naming for the same
+//!    item sometimes disagree entirely (id/basename mismatch) or collide
+//!    with an unrelated item (the opal-gem tiers) — `ItemModel` alone
+//!    correctly handles both, but isn't present on every item, hence the
+//!    fallback (see SPEC.md §3.6's "ItemModel prefix bug" note and
+//!    docs/ICON_AUDIT_FINDINGS.md §3).
 //! 3. **Vanilla items**: `itemid` (e.g. `"minecraft:redstone"`) maps to a
 //!    texture file inside the *user's own* Minecraft client jar
 //!    (`assets/minecraft/textures/item/<name>.png`, falling back to
@@ -323,12 +334,23 @@ fn resolve_vanilla_png(jar: &mut ZipArchive<fs::File>, itemid: &str) -> Option<V
     resolve_vanilla_png_by_name(jar, name)
 }
 
-/// Pulls the vanilla `minecraft:item_model` data-component override out of
-/// an item's `nbttag` SNBT blob, if present (surfaced there as `ItemModel`
-/// by the NEU-REPO export tooling). Same narrow, tolerant string-scan
+/// Pulls the raw `minecraft:item_model` data-component override out of an
+/// item's `nbttag` SNBT blob, if present (surfaced there as `ItemModel` by
+/// the NEU-REPO export tooling), with no namespace handling — that's up to
+/// the caller (see `extract_vanilla_model_name` for the `minecraft:`-only
+/// case, and `resolve_icon` for the `hypixel_skyblock:` case,
+/// docs/ICON_AUDIT_FINDINGS.md §3). Same narrow, tolerant string-scan
 /// approach as `extract_skull_texture_url` — this is a real, common field
 /// (present on the large majority of items in the real dataset), not a rare
 /// exception, worth a dedicated tolerant scan rather than a full NBT parser.
+fn extract_item_model(nbttag: &str) -> Option<String> {
+    let key_start = nbttag.find("ItemModel:\"")? + "ItemModel:\"".len();
+    let key_end = key_start + nbttag[key_start..].find('"')?;
+    Some(nbttag[key_start..key_end].to_string())
+}
+
+/// The `minecraft:`-namespaced case of `extract_item_model`, for the
+/// vanilla-jar tier.
 ///
 /// Exists because NEU-REPO's `itemid` field frequently names a generic
 /// carrier item Hypixel reskins client-side — `"paper"` for the vast
@@ -339,12 +361,15 @@ fn resolve_vanilla_png(jar: &mut ZipArchive<fs::File>, itemid: &str) -> Option<V
 /// vanilla data component the game itself uses to pick the item's actual
 /// look, so it is strictly more accurate than `itemid` whenever the two
 /// disagree — never a downgrade for the common case where they already
-/// match. Only `minecraft:`-namespaced values are returned; anything else
-/// isn't resolvable against the vanilla jar.
+/// match. Only `minecraft:`-namespaced values are returned here; a
+/// `hypixel_skyblock:`-namespaced one is handled separately, directly
+/// against the pack, one tier earlier (see `resolve_icon`) — it used to be
+/// silently discarded by this same function, which was the root cause
+/// docs/ICON_AUDIT_FINDINGS.md §3 found for 227 items falling back to a
+/// generic vanilla icon (mostly `paper.png`) despite the pack holding their
+/// real texture under `ItemModel`'s own path.
 fn extract_vanilla_model_name(nbttag: &str) -> Option<String> {
-    let key_start = nbttag.find("ItemModel:\"")? + "ItemModel:\"".len();
-    let key_end = key_start + nbttag[key_start..].find('"')?;
-    nbttag[key_start..key_end]
+    extract_item_model(nbttag)?
         .strip_prefix("minecraft:")
         .map(str::to_string)
 }
@@ -584,24 +609,23 @@ fn resolve_layer0_texture_path<R: Read + Seek>(
     ))
 }
 
-/// Resolves `item_id` to the ordered list of texture paths that make up its
-/// icon — length 1 for the 99% case, more only for `composite` items. Used
-/// directly by tests to assert *which file* an item resolves to (see
-/// docs/ICON_PIPELINE.md §7.1/§7.4); `resolve_hypixel_pack_png` builds on
-/// this to actually extract and, when needed, composite the bytes.
+/// Resolves an already-located item-definition JSON path to the ordered
+/// list of texture paths that make up its icon — length 1 for the 99% case,
+/// more only for `composite` items. The shared second half of both
+/// `resolve_hypixel_pack_texture_paths` (item_id, via the basename index)
+/// and `resolve_hypixel_pack_texture_paths_by_item_model` (a direct
+/// `ItemModel` path, bypassing the index — docs/ICON_AUDIT_FINDINGS.md §3).
 ///
 /// `None` for the 7 true-3D models in the pack (geometry via `elements`,
 /// no `layer0` at all) and for anything the model tree doesn't resolve a
-/// path for — both fall through to the vanilla-jar tier, same as an item
-/// missing from the pack entirely. No rendering engine substitutes for
-/// these; see docs/ICON_PIPELINE.md §2/§3.
-fn resolve_hypixel_pack_texture_paths<R: Read + Seek>(
+/// path for — both fall through to the next tier, same as an item missing
+/// from the pack entirely. No rendering engine substitutes for these; see
+/// docs/ICON_PIPELINE.md §2/§3.
+fn resolve_hypixel_pack_texture_paths_for_item_json<R: Read + Seek>(
     pack: &mut ZipArchive<R>,
-    index: &HypixelPackIndex,
-    item_id: &str,
+    item_json_path: &str,
 ) -> Option<Vec<String>> {
-    let item_json_path = index.get(&item_id.to_lowercase())?.clone();
-    let item_json = read_json_entry(pack, &item_json_path)?;
+    let item_json = read_json_entry(pack, item_json_path)?;
     let model_refs = resolve_model_refs(item_json.get("model")?);
     if model_refs.is_empty() {
         return None;
@@ -612,21 +636,33 @@ fn resolve_hypixel_pack_texture_paths<R: Read + Seek>(
         .collect::<Option<Vec<_>>>()
 }
 
-/// Extracts `item_id`'s icon PNG bytes from an already-identified Hypixel
-/// pack. The single-layer case (99% of items) returns the texture file's
-/// bytes completely unmodified — no decode, no re-encode, no cropping (see
-/// docs/ICON_PIPELINE.md §6: pack textures are already complete sprites,
-/// unlike the skull tier's 8x8 face crop). Only a `composite` item (multiple
-/// layers) is actually decoded and alpha-composited, in array order,
-/// bottom layer first.
-fn resolve_hypixel_pack_png<R: Read + Seek>(
+/// Resolves `item_id` to the ordered list of texture paths that make up its
+/// icon, via the basename index (`item_id.to_lowercase()` -> item-definition
+/// path — see `build_hypixel_pack_index`). Used directly by tests to assert
+/// *which file* an item resolves to (see docs/ICON_PIPELINE.md §7.1/§7.4);
+/// `resolve_hypixel_pack_png` builds on this to actually extract and, when
+/// needed, composite the bytes.
+fn resolve_hypixel_pack_texture_paths<R: Read + Seek>(
     pack: &mut ZipArchive<R>,
     index: &HypixelPackIndex,
     item_id: &str,
-) -> Option<Vec<u8>> {
-    let texture_paths = resolve_hypixel_pack_texture_paths(pack, index, item_id)?;
+) -> Option<Vec<String>> {
+    let item_json_path = index.get(&item_id.to_lowercase())?.clone();
+    resolve_hypixel_pack_texture_paths_for_item_json(pack, &item_json_path)
+}
 
-    if let [only] = texture_paths.as_slice() {
+/// Extracts the actual icon PNG bytes for an already-resolved list of
+/// texture paths. The single-layer case (99% of items) returns the texture
+/// file's bytes completely unmodified — no decode, no re-encode, no
+/// cropping (see docs/ICON_PIPELINE.md §6: pack textures are already
+/// complete sprites, unlike the skull tier's 8x8 face crop). Only a
+/// `composite` item (multiple layers) is actually decoded and
+/// alpha-composited, in array order, bottom layer first.
+fn extract_hypixel_pack_png<R: Read + Seek>(
+    pack: &mut ZipArchive<R>,
+    texture_paths: &[String],
+) -> Option<Vec<u8>> {
+    if let [only] = texture_paths {
         let mut entry = pack.by_name(only).ok()?;
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes).ok()?;
@@ -634,7 +670,7 @@ fn resolve_hypixel_pack_png<R: Read + Seek>(
     }
 
     let mut layers = Vec::with_capacity(texture_paths.len());
-    for path in &texture_paths {
+    for path in texture_paths {
         let mut entry = pack.by_name(path).ok()?;
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes).ok()?;
@@ -649,6 +685,53 @@ fn resolve_hypixel_pack_png<R: Read + Seek>(
         .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
         .ok()?;
     Some(out)
+}
+
+/// Extracts `item_id`'s icon PNG bytes from an already-identified Hypixel
+/// pack, via the basename index. See `extract_hypixel_pack_png` for the
+/// actual byte-extraction/compositing.
+fn resolve_hypixel_pack_png<R: Read + Seek>(
+    pack: &mut ZipArchive<R>,
+    index: &HypixelPackIndex,
+    item_id: &str,
+) -> Option<Vec<u8>> {
+    let texture_paths = resolve_hypixel_pack_texture_paths(pack, index, item_id)?;
+    extract_hypixel_pack_png(pack, &texture_paths)
+}
+
+/// Resolves a `hypixel_skyblock:`-namespaced `ItemModel` nbttag value
+/// directly against the pack, bypassing the `item_id`-based basename index
+/// entirely. `ItemModel` is a more direct signal than the index whenever
+/// it's present and namespaced this way — it's the field the game itself
+/// uses, immune to the id/basename disagreements the index depends on not
+/// having (docs/ICON_PIPELINE.md §9's collision case, `TITANIUM_DRILL_3` /
+/// `titanium_drill_dr_x555`, etc.) — see docs/ICON_AUDIT_FINDINGS.md §3 for
+/// the audit that found this signal was being read and then discarded.
+///
+/// `ItemModel`'s value takes one of two shapes in the real pack, both
+/// starting with the same `hypixel_skyblock:` prefix:
+/// - An item-*definition* path (`assets/hypixel_skyblock/items/...json`) —
+///   tried first, since this is the only shape that can be a `composite`
+///   (e.g. drills/daggers) and correctly walks the full
+///   `resolve_model_refs` branch tree, the same as the index-based path
+///   does.
+/// - A direct *model* path (`assets/hypixel_skyblock/models/...json`) with
+///   its own `textures.layer0` — the common case (206 of the 222 items the
+///   audit found stuck). Falls back to this when no item-definition file
+///   exists at that path.
+fn resolve_hypixel_pack_png_by_item_model<R: Read + Seek>(
+    pack: &mut ZipArchive<R>,
+    item_model: &str,
+) -> Option<Vec<u8>> {
+    let stem = item_model.strip_prefix(HYPIXEL_PACK_NAMESPACE)?;
+    let item_json_path = format!("assets/hypixel_skyblock/items/{stem}.json");
+    if let Some(texture_paths) =
+        resolve_hypixel_pack_texture_paths_for_item_json(pack, &item_json_path)
+    {
+        return extract_hypixel_pack_png(pack, &texture_paths);
+    }
+    let texture_path = resolve_layer0_texture_path(pack, item_model)?;
+    extract_hypixel_pack_png(pack, std::slice::from_ref(&texture_path))
 }
 
 /// An identified, opened Hypixel resource pack, indexed once and reused
@@ -716,12 +799,24 @@ async fn fetch_and_crop_skull_icon(http: &reqwest::Client, url: &str) -> Option<
 ///    generic `"minecraft:skull"`, which carries no real visual identity —
 ///    the actual look only exists in the skin texture, so this always takes
 ///    priority over the other two when present.
-/// 2. Hypixel's own resource pack, keyed by `item_id` (NEU's internal id,
-///    lowercased) — not `itemid` (the Minecraft material), which is only
-///    relevant to tier 3.
+/// 2. Hypixel's own resource pack. Tried two ways, in order: first, if the
+///    nbttag's `ItemModel` is itself `hypixel_skyblock:`-namespaced,
+///    resolved directly from that path (`resolve_hypixel_pack_png_by_item_model`)
+///    — the more authoritative signal (the field the game itself uses) and
+///    the only one of the two that disambiguates a basename collision
+///    correctly (the opal-gem tiers); falls back to the `item_id`-keyed
+///    basename index (`resolve_hypixel_pack_png`) when `ItemModel` is
+///    absent, non-`hypixel_skyblock:`, or doesn't itself resolve. See
+///    docs/ICON_AUDIT_FINDINGS.md §3 for the audit that found `ItemModel`
+///    was needed here at all: it was already being read for tier 3 but
+///    silently discarded whenever it didn't match `minecraft:`, and even a
+///    fallback-only ordering (try the index first) turned out to miss the
+///    basename-collision case, since the index there doesn't fail, it just
+///    picks the wrong one of two matches.
 /// 3. The vanilla jar, keyed by `itemid` — but preferring the `ItemModel`
-///    nbttag override when present, since it's the more accurate of the
-///    two whenever they disagree (see `extract_vanilla_model_name`).
+///    nbttag override when it's `minecraft:`-namespaced, since it's the more
+///    accurate of the two whenever they disagree (see
+///    `extract_vanilla_model_name`).
 async fn resolve_icon(
     item_id: &str,
     raw_json: &str,
@@ -732,6 +827,7 @@ async fn resolve_icon(
 ) -> Option<(Vec<u8>, &'static str)> {
     let value: serde_json::Value = serde_json::from_str(raw_json).ok()?;
     let nbttag = value.get("nbttag").and_then(|v| v.as_str());
+    let item_model = nbttag.and_then(extract_item_model);
 
     if let Some(url) = nbttag.and_then(extract_skull_texture_url) {
         limiter.until_ready().await;
@@ -741,6 +837,23 @@ async fn resolve_icon(
     }
 
     if let Some(pack) = hypixel_pack {
+        // ItemModel, when hypixel_skyblock:-namespaced, is tried BEFORE the
+        // basename index, not just as a fallback when the index misses
+        // entirely — it's the more authoritative signal (the field the game
+        // itself uses) and, critically, it's the only one of the two that
+        // disambiguates a basename collision correctly (the opal-gem tiers,
+        // docs/ICON_PIPELINE.md §4/§9): the index lookup below *succeeds*
+        // for those, just against the wrong one of two colliding entries, so
+        // trying it first would never even reach the ItemModel path. See
+        // docs/ICON_AUDIT_FINDINGS.md §3.
+        let hsb_model = item_model
+            .as_deref()
+            .filter(|m| m.starts_with(HYPIXEL_PACK_NAMESPACE));
+        if let Some(model) = hsb_model {
+            if let Some(icon) = resolve_hypixel_pack_png_by_item_model(&mut pack.archive, model) {
+                return Some((icon, "hypixel_pack"));
+            }
+        }
         if let Some(icon) = resolve_hypixel_pack_png(&mut pack.archive, &pack.index, item_id) {
             return Some((icon, "hypixel_pack"));
         }
@@ -1301,6 +1414,273 @@ mod tests {
         assert!(
             pixel[0] > 0,
             "head's red should still be visible underneath"
+        );
+    }
+
+    // --- ItemModel-direct pack resolution (docs/ICON_AUDIT_FINDINGS.md §3) -
+
+    #[test]
+    fn extract_item_model_returns_the_raw_value_for_any_namespace() {
+        // Unlike extract_vanilla_model_name, this must NOT strip or filter
+        // by namespace — resolve_icon is the one that decides what to do
+        // with hypixel_skyblock: vs. minecraft: values.
+        assert_eq!(
+            extract_item_model(r#"{ItemModel:"hypixel_skyblock:item/foo/bar"}"#).as_deref(),
+            Some("hypixel_skyblock:item/foo/bar")
+        );
+        assert_eq!(
+            extract_item_model(r#"{ItemModel:"minecraft:sugar_cane"}"#).as_deref(),
+            Some("minecraft:sugar_cane")
+        );
+        assert!(extract_item_model("").is_none());
+    }
+
+    #[test]
+    fn resolve_hypixel_pack_png_by_item_model_resolves_a_direct_model_path() {
+        // The 206-item case: ItemModel points straight at a flat model with
+        // its own textures.layer0, no item-definition file in the way at
+        // all (real example: TITANIUM_FUEL_TANK's ItemModel is
+        // "hypixel_skyblock:item/uncategorized/titanium_infused_fuel_tank",
+        // which has no matching items/ entry, only a models/ one).
+        let model_json =
+            br#"{"parent":"item/paper","textures":{"layer0":"hypixel_skyblock:item/uncategorized/some_gadget"}}"#;
+        let texture_bytes = b"\x89PNG\r\n\x1a\ndirect-model-bytes";
+        let mut pack = build_test_pack(&[
+            (
+                "assets/hypixel_skyblock/models/item/uncategorized/some_gadget.json",
+                model_json,
+            ),
+            (
+                "assets/hypixel_skyblock/textures/item/uncategorized/some_gadget.png",
+                texture_bytes,
+            ),
+        ]);
+        let bytes = resolve_hypixel_pack_png_by_item_model(
+            &mut pack,
+            "hypixel_skyblock:item/uncategorized/some_gadget",
+        )
+        .expect("should resolve via the direct model path");
+        assert_eq!(bytes, texture_bytes);
+    }
+
+    #[test]
+    fn resolve_hypixel_pack_png_by_item_model_resolves_via_item_definition_for_composite() {
+        // The 16-item case: ItemModel names an item-*definition* basename
+        // (a composite drill/dagger), not a flat model — must be tried
+        // first, since a direct models/ lookup at that same stem would
+        // 404 (real example: TITANIUM_DRILL_3's ItemModel is
+        // "hypixel_skyblock:item/uncategorized/titanium_drill_dr_x555",
+        // which only exists under items/, not models/).
+        let item_json = br#"{"model":{"type":"composite","models":[
+            {"type":"model","model":"hypixel_skyblock:item/drill/head"},
+            {"type":"model","model":"hypixel_skyblock:item/drill/handle"}
+        ]}}"#;
+        let head_model = br#"{"textures":{"layer0":"hypixel_skyblock:item/drill/head"}}"#;
+        let handle_model = br#"{"textures":{"layer0":"hypixel_skyblock:item/drill/handle"}}"#;
+        let head_png = {
+            let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]));
+            let mut out = Vec::new();
+            image::DynamicImage::ImageRgba8(img)
+                .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+                .unwrap();
+            out
+        };
+        let handle_png = {
+            let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 255, 0, 128]));
+            let mut out = Vec::new();
+            image::DynamicImage::ImageRgba8(img)
+                .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
+                .unwrap();
+            out
+        };
+        let mut pack = build_test_pack(&[
+            (
+                "assets/hypixel_skyblock/items/item/uncategorized/titanium_drill_dr_x555.json",
+                item_json,
+            ),
+            (
+                "assets/hypixel_skyblock/models/item/drill/head.json",
+                head_model,
+            ),
+            (
+                "assets/hypixel_skyblock/models/item/drill/handle.json",
+                handle_model,
+            ),
+            (
+                "assets/hypixel_skyblock/textures/item/drill/head.png",
+                &head_png,
+            ),
+            (
+                "assets/hypixel_skyblock/textures/item/drill/handle.png",
+                &handle_png,
+            ),
+        ]);
+        let bytes = resolve_hypixel_pack_png_by_item_model(
+            &mut pack,
+            "hypixel_skyblock:item/uncategorized/titanium_drill_dr_x555",
+        )
+        .expect("should resolve via the item-definition path and composite both layers");
+        // Same compositing assertion as the index-based composite test:
+        // must not be either raw layer, proving both were actually blended.
+        assert_ne!(bytes, head_png);
+        assert_ne!(bytes, handle_png);
+    }
+
+    #[test]
+    fn resolve_hypixel_pack_png_by_item_model_returns_none_for_a_non_hypixel_namespace() {
+        let mut pack = build_test_pack(&[("pack.mcmeta", HYPIXEL_MCMETA)]);
+        assert!(
+            resolve_hypixel_pack_png_by_item_model(&mut pack, "minecraft:sugar_cane").is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_icon_resolves_via_item_model_when_the_basename_index_misses_entirely() {
+        // The exact regression docs/ICON_AUDIT_FINDINGS.md §3 found: NEU's
+        // item_id ("AMALGAMATED_CRIMSONITE_NEW") has no matching pack
+        // basename at all (so the index-based lookup misses entirely), but
+        // ItemModel names the real pack path directly. Before this fix,
+        // this nbttag shape fell all the way through to itemid ("paper").
+        let item_json = br#"{"model":{"type":"model","model":"hypixel_skyblock:item/slayer/blaze/tokens/amalgamated_crimsonite"}}"#;
+        let model_json = br#"{"parent":"item/paper","textures":{"layer0":"hypixel_skyblock:item/slayer/blaze/tokens/amalgamated_crimsonite"}}"#;
+        let texture_bytes = b"\x89PNG\r\n\x1a\namalgamated-crimsonite-bytes";
+        // HypixelPack::archive is concretely `ZipArchive<fs::File>` (matching
+        // real usage, see `open_hypixel_pack`), so — unlike the other tests
+        // here — this needs a real file on disk, not an in-memory Cursor.
+        let dir = temp_test_dir("resolve-icon-item-model-fallback");
+        let pack_path = dir.join("pack.zip");
+        fs::write(
+            &pack_path,
+            build_zip_bytes(&[
+                ("pack.mcmeta", HYPIXEL_MCMETA),
+                // Deliberately indexed under the pack's own unrelated name,
+                // NOT "amalgamated_crimsonite_new" — the id/basename
+                // mismatch that makes the index-based lookup miss.
+                (
+                    "assets/hypixel_skyblock/items/item/slayer/blaze/tokens/amalgamated_crimsonite.json",
+                    item_json,
+                ),
+                (
+                    "assets/hypixel_skyblock/models/item/slayer/blaze/tokens/amalgamated_crimsonite.json",
+                    model_json,
+                ),
+                (
+                    "assets/hypixel_skyblock/textures/item/slayer/blaze/tokens/amalgamated_crimsonite.png",
+                    texture_bytes,
+                ),
+            ]),
+        )
+        .unwrap();
+        let mut pack = open_hypixel_pack(&pack_path).expect("test pack should open");
+
+        let raw_json = r#"{"itemid":"minecraft:paper","nbttag":"{ItemModel:\"hypixel_skyblock:item/slayer/blaze/tokens/amalgamated_crimsonite\"}"}"#;
+        let http = reqwest::Client::new();
+        let limiter = RateLimiter::direct(Quota::per_second(NonZeroU32::new(3).unwrap()));
+
+        let (bytes, source) = resolve_icon(
+            "AMALGAMATED_CRIMSONITE_NEW",
+            raw_json,
+            Some(&mut pack),
+            None,
+            &http,
+            &limiter,
+        )
+        .await
+        .expect("should resolve via the ItemModel fallback, not fall through to itemid");
+
+        assert_eq!(source, "hypixel_pack");
+        assert_eq!(bytes, texture_bytes);
+    }
+
+    #[tokio::test]
+    async fn resolve_icon_prefers_item_model_over_the_index_when_the_index_hits_the_wrong_collision_entry(
+    ) {
+        // The opal-gem regression: unlike the case above, the basename
+        // index here DOES resolve — `build_hypixel_pack_index` silently
+        // kept whichever of two colliding "fine_opal_gem" entries it saw
+        // first (docs/ICON_PIPELINE.md §4), and that's the wrong one for
+        // this item. Trying the index first would never even reach the
+        // ItemModel disambiguation — this guards that ItemModel is tried
+        // BEFORE the index, not merely as a fallback when it returns
+        // nothing (see docs/ICON_AUDIT_FINDINGS.md §3).
+        let wrong_item_json =
+            br#"{"model":{"type":"model","model":"hypixel_skyblock:item/collections/gemstone/opal/fine_opal_gem"}}"#;
+        let wrong_model_json = br#"{"textures":{"layer0":"hypixel_skyblock:item/collections/gemstone/opal/fine_opal_gem"}}"#;
+        let wrong_texture = b"\x89PNG\r\n\x1a\nwrong-collection-side";
+
+        let right_item_json =
+            br#"{"model":{"type":"model","model":"hypixel_skyblock:item/slayer/blaze/gemstones/fine_opal_gem"}}"#;
+        let right_model_json = br#"{"textures":{"layer0":"hypixel_skyblock:item/slayer/blaze/gemstones/fine_opal_gem"}}"#;
+        let right_texture = b"\x89PNG\r\n\x1a\ncorrect-slayer-side";
+
+        let dir = temp_test_dir("resolve-icon-opal-collision");
+        let pack_path = dir.join("pack.zip");
+        fs::write(
+            &pack_path,
+            build_zip_bytes(&[
+                ("pack.mcmeta", HYPIXEL_MCMETA),
+                // Zip central-directory order is what `build_hypixel_pack_index`
+                // keeps on collision (first-indexed wins) — putting the
+                // "wrong" one first here reproduces the real pack's actual
+                // failure mode, not just a hypothetical one.
+                (
+                    "assets/hypixel_skyblock/items/item/collections/gemstone/opal/fine_opal_gem.json",
+                    wrong_item_json,
+                ),
+                (
+                    "assets/hypixel_skyblock/models/item/collections/gemstone/opal/fine_opal_gem.json",
+                    wrong_model_json,
+                ),
+                (
+                    "assets/hypixel_skyblock/textures/item/collections/gemstone/opal/fine_opal_gem.png",
+                    wrong_texture,
+                ),
+                (
+                    "assets/hypixel_skyblock/items/item/slayer/blaze/gemstones/fine_opal_gem.json",
+                    right_item_json,
+                ),
+                (
+                    "assets/hypixel_skyblock/models/item/slayer/blaze/gemstones/fine_opal_gem.json",
+                    right_model_json,
+                ),
+                (
+                    "assets/hypixel_skyblock/textures/item/slayer/blaze/gemstones/fine_opal_gem.png",
+                    right_texture,
+                ),
+            ]),
+        )
+        .unwrap();
+        let mut pack = open_hypixel_pack(&pack_path).expect("test pack should open");
+
+        // Sanity check: the index really does keep the wrong one, same as
+        // the real pack — otherwise this test wouldn't be exercising the
+        // collision at all.
+        assert_eq!(
+            resolve_hypixel_pack_png(&mut pack.archive, &pack.index, "FINE_OPAL_GEM"),
+            Some(wrong_texture.to_vec()),
+            "test setup sanity check: the index should collide onto the wrong entry"
+        );
+
+        let raw_json = r#"{"itemid":"minecraft:paper","nbttag":"{ItemModel:\"hypixel_skyblock:item/slayer/blaze/gemstones/fine_opal_gem\"}"}"#;
+        let http = reqwest::Client::new();
+        let limiter = RateLimiter::direct(Quota::per_second(NonZeroU32::new(3).unwrap()));
+
+        let (bytes, source) = resolve_icon(
+            "FINE_OPAL_GEM",
+            raw_json,
+            Some(&mut pack),
+            None,
+            &http,
+            &limiter,
+        )
+        .await
+        .expect("should resolve");
+
+        assert_eq!(source, "hypixel_pack");
+        assert_eq!(
+            bytes,
+            right_texture,
+            "ItemModel should have overridden the index's wrong collision pick"
         );
     }
 

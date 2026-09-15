@@ -327,6 +327,31 @@ jar can reproduce *dynamic* model state (a bow mid-draw, an animated drill head)
 resolve to one representative variant, not the exact live state. A smaller residual gap:
 ~750 non-skull items resolve via neither tier and just show no icon.
 
+**`ItemModel` prefix bug, found and fixed** (post-audit, `docs/ICON_AUDIT_FINDINGS.md`):
+a full-sweep diagnostic (never run before — every prior icon fix was reported-item-driven)
+found `extract_vanilla_model_name` was discarding any nbttag `ItemModel` value that wasn't
+`minecraft:`-namespaced, including the 1048 real items where it's `hypixel_skyblock:`-
+namespaced instead — a direct reference into the very pack tier 2 already reads, and a more
+authoritative signal than the `item_id`-basename index whenever the two disagree. For 227
+items the index either missed entirely (222 — the §9 `TITANIUM_DRILL_3`/`ARACHNE_KEEPER_FRAGMENT`
+id-mismatch gotcha and its siblings, now understood as instances of this one bug, not a
+naming problem) or hit the wrong side of a basename collision (5 — the opal-gem tiers, §4).
+Fixed by trying `ItemModel` directly against the pack first, when it's
+`hypixel_skyblock:`-namespaced — as an item-definition path first (covers `composite`
+items, e.g. the drills/daggers among the 222), falling back to a direct model path — before
+the `item_id`-basename index, not merely as a fallback when the index returns nothing,
+since the opal-gem collision case needs to *override* a wrong index hit, not fill a gap.
+**Verified against real data**, not just synthetic tests (`cargo test` still doesn't run on
+this machine, §9): re-resolved all 227 affected item ids through the real production
+`resolve_icon` against the real cached pack/jar/DB (temporary `src/bin/verify_icon_fix.rs`,
+same convention as other temp verify bins here, deleted after use) and confirmed both the
+`status`/`source` move and, for a sample including all 5 opal-gem rows, that the resolved
+PNG bytes now match the pack's own correct texture file, not just "some `hypixel_pack` row
+exists." Coverage moved from 836/2819/439 (`hypixel_pack`/`vanilla`/`unavailable`, §10 #14)
+to **1058/2602/434** — exactly +222/−217/−5, matching the audit's prediction with no
+surprises. No alias table was needed or built; see the superseded note in
+`docs/ICON_PIPELINE.md` §9.
+
 ---
 
 ## 4. Database schema (starting point)
@@ -1611,16 +1636,20 @@ reasoning. Total networth is deferred to M6 and is optional.
   `item_icons.source` for the affected row, and whether a resolver change vs. a resource change
   is what would actually improve it — before assuming a resolver fix alone will self-heal an
   already-cached row.
-- **The Hypixel-pack tier's item lookup is a bare `item_id.to_lowercase()` match against the
-  pack's own filename stems, with no alias table.** This silently fails for any item whose
-  NEU-REPO id has no naming relationship to the pack's own name for it — confirmed on a real
-  example: NEU-REPO's `TITANIUM_DRILL_3` ("Titanium Drill DR-X555") never matches the pack's
-  `titanium_drill_dr_x555.json`, so this item can never resolve via tier 2 no matter how correct
-  `resolve_model_refs` is, and silently falls to vanilla/unavailable instead. Not yet measured
-  how many items this affects beyond the one found by inspection — same problem class as the
-  existing "Item ID mismatches" gotcha above, just for the pack index rather than bazaar/auction
-  ids. A fix would need a manual alias table (or matching on some property inside the item's own
-  NEU-REPO JSON instead of its id), not built.
+- **Superseded — see §3.6's "`ItemModel` prefix bug, found and fixed" note.** This gotcha
+  originally described the Hypixel-pack tier's item lookup as a bare `item_id.to_lowercase()`
+  match against the pack's own filename stems with no alias table, silently failing for any
+  item whose NEU-REPO id has no naming relationship to the pack's name (`TITANIUM_DRILL_3`
+  vs. `titanium_drill_dr_x555`) and concluded a manual alias table would be needed to fix it.
+  That's no longer the whole story: `resolve_icon` now tries the nbttag's own
+  `hypixel_skyblock:`-namespaced `ItemModel` value directly, *before* this basename lookup,
+  which resolves `TITANIUM_DRILL_3` and 226 other affected items correctly with no alias
+  table. The bare `item_id.to_lowercase()` lookup described here still exists and still runs
+  — as the fallback for items where `ItemModel` is absent or `minecraft:`-namespaced instead
+  — so it can still silently miss an item whose id has no relationship to the pack's naming
+  *and* has no usable `ItemModel` hint, but that combination wasn't found to still occur for
+  any real item as of the fix (`docs/ICON_AUDIT_FINDINGS.md` found `ItemModel` present and
+  `hypixel_skyblock:`-namespaced for every previously-known id-mismatch case).
 - **`cargo test` does not run on this dev machine — do not treat green unit tests as proof of
   anything here until this is fixed, and do not assume this note is stale without re-checking
   it yourself.** The compiled test-harness binary fails to even launch:
@@ -1713,6 +1742,7 @@ Settled:
 | 14 | Is a Hypixel-pack icon tier worth the complexity? | **Yes, confirmed by measurement** — 836 of 4087 non-skull items improve (16 net-new, 820 upgraded from a mismatched vanilla icon to the real one), against real NEU-REPO data, a real pack snapshot, and a real vanilla jar. See §3.6 |
 | 13 | Hypixel-pack auto-discovery on a real machine | **Wired**, `find_hypixel_pack`: vanilla `server-resource-packs` first (unconfirmed populated, see §9), then Lunar Client's per-profile `downloads/` cache (confirmed against a real install via its `log.json` audit log). Re-discovered fresh every NEU-REPO sync — no separate polling mechanism needed. An item already resolved via a worse tier before the pack was found **is** revisited once the pack's on-disk signature changes (`501a3e7`) — see §3.6/§9 |
 | 16 | M3.5 Stage 2 shell decisions | **Sidebar, one section full-window at a time** (VS Code/Discord-style), replacing the M0 always-visible `react-resizable-panels` grid entirely at the top level. **Mount strategy: hybrid** — every section unmounts on switch-away except webview-backed ones (Sky Mutations et al.), which stay mounted and are merely hidden via CSS so the embedded iframe and its own back/forward stack survive. **Split-view scoped to exactly two pairs**, both "an economy panel + the live bazaar price it's computed from": Recipes+Bazaar and Forge+Bazaar, via a shared `BazaarDetailPane` component, wired through each panel's *existing* expand-toggle interaction rather than a new click target. **Panel-layout persistence removed** (`get_panel_layout`/`set_panel_layout`) — it only ever persisted the outer grid's flex weights, which no longer exists. **Theme: committed dark-only**, gold = coin/value, cyan = data freshness, gain/loss kept as separate semantic tokens, Geist Mono added for tabular numerics. **M5 chat: persistent docked drawer** (not built yet — M5 doesn't exist; this only fixes where it will live) |
+| 19 | Icon audit findings — act on them, or file for later? | **Acted on immediately** (`docs/ICON_FIX_KICKOFF.md`, same session as the diagnostic report): the `ItemModel` prefix bug was one small, well-localized, high-confidence fix (227 items, reuses existing resolution code, verified byte-for-byte against real data) rather than a speculative redesign, so it shipped the same session instead of sitting in a findings doc. See §3.6's "`ItemModel` prefix bug, found and fixed" note and `docs/ICON_AUDIT_FINDINGS.md`/`docs/ICON_FIX_KICKOFF.md` for the full trail. The three items the audit explicitly left out of scope (§10 unaffected: 229 `minecraft:skull` NPC/mob rows, ~81 vanilla color-variant blocks, leather-armor dye tinting) are still open — nothing here resolves those. |
 
 Still open, defaults apply until you say otherwise:
 
