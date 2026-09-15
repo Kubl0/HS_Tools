@@ -18,6 +18,18 @@ const CHROME_SELECTORS = [
   ".mw-indicators",
   "[class*=\"ad-slot\" i]", // defensive: never observed, cheap to keep
   "[class*=\"advert\" i]", // defensive: never observed, cheap to keep
+  // Post-M4 §2 find: minecraft.wiki (wiki.gg) emits one or more
+  // `<pre class="machine-metadata ... navigation-not-searchable">` blocks
+  // per article -- raw JSON arrays (nav/search index hints for the wiki's
+  // own tooling) never meant to render. wiki.gg's own site CSS hides them;
+  // we never load that CSS, so a `<pre>` (no-wrap by definition) holding a
+  // single-line JSON array of dozens of item names renders as a ~13,000px
+  // unwrapped block. Confirmed live via CDP on a real article (Hyperion,
+  // minecraft.wiki): every block-level ancestor up to `.wiki-article`
+  // inherited that same scrollWidth, and it broke `float: right` on the
+  // infobox in the same article, since the float positions against that
+  // same oversized containing block.
+  ".machine-metadata",
 ];
 
 // Origins to resolve root-relative resource URLs against, per source id

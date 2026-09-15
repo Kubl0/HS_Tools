@@ -754,6 +754,46 @@ here.
      `referrerpolicy="no-referrer"`. Also added: root-relative image `src`/`data-src`
      (minecraft.wiki emits `/images/...` with no host, confirmed live) are resolved against
      the correct wiki's own origin, per source.
+- **Post-M4 §2 revisit**: "looks weird with real article data" turned out to be three
+  distinct, unrelated bugs, found by loading real articles via CDP and screenshotting rather
+  than guessing from the code — none were visible from the M3 sample, which happened not to
+  exercise any of these three shapes:
+  1. **Math formulas near-invisible.** MediaWiki's math extension renders formulas as
+     `<img class="mwe-math-fallback-image-inline mw-invert skin-invert">` — black-on-transparent
+     by design, with `mw-invert`/`skin-invert` present specifically so a dark skin's CSS can
+     invert them back to readable. We never load that CSS, so the classes were inert and the
+     formula rendered as near-black on our near-black background (Enchanting, Fandom, under
+     "Leveling XP"). Fixed: `filter: invert(1)` on those two classes in `wikiArticle.css`.
+  2. **Both wikis' infobox widgets fully unstyled.** Fandom's `.portable-infobox` (`<aside>` +
+     `pi-*` children) and minecraft.wiki's *differently-shaped* `.infobox` (`div` +
+     `infobox-row-container` children) each carry zero layout from MediaWiki's raw
+     `action=parse` output — the real look lives entirely in each wiki's own site CSS. Unstyled,
+     both rendered as a stack of full-article-width label/value rows hundreds to low-thousands
+     of pixels tall (confirmed live: Hyperion, both sources) — nothing like a compact stat box,
+     and the single biggest contributor to "looks weird" since infoboxes are the first thing
+     shown on any item page. Fixed: both rebuilt in `wikiArticle.css` as a right-floated card
+     using this app's own tokens (`--card`, `--border`, `--radius-md`) — not a pixel match of
+     either wiki's skin, just recognizable as a stat box. Known remaining gap, not fixed: a
+     handful of decorative stat-icon glyphs (Damage/Strength/etc. on minecraft.wiki) are an
+     `aria-hidden` `&nbsp;` rendered through a custom icon webfont (`hsw-gamefont`) neither wiki
+     ships in `action=parse` output; without that font file they show as tofu boxes. Low
+     severity (purely decorative, labels remain readable) and sourcing/bundling a third-party
+     wiki font raises the same licensing questions the icon pipeline already avoids — left alone
+     rather than chased.
+  3. **A `<pre class="machine-metadata ... navigation-not-searchable">` block blew out the
+     entire article's width.** minecraft.wiki (wiki.gg) emits one or more of these per article —
+     raw JSON arrays of related item names, used by the wiki's own navigation/search tooling and
+     hidden by its site CSS, never meant to render. `<pre>` doesn't wrap, so a single-line JSON
+     array of dozens of names forced every block-level ancestor up to `.wiki-article` to the
+     same ~13,000px `scrollWidth` (confirmed live: Hyperion) — invisible at a glance since the
+     panel just clips it, but it silently broke the infobox's `float: right` (floats position
+     against their containing block, which was now 13,000px wide, not the visible ~1,000px) and
+     would show a horizontal scrollbar on any panel width where the clipping didn't fully hide
+     it. Fixed by adding `.machine-metadata` to `sanitizeArticleHtml.ts`'s `CHROME_SELECTORS`
+     strip list — exactly the "tighten the chrome-strip list" fix this section's own backlog
+     note anticipated, not a CSS change.
+  All three verified live via CDP screenshots before and after, on real fetched articles from
+  both sources (Enchanting and Hyperion) — not code-reviewed guesses.
 - Internal-link rewriting and external-link handling are done via one click-delegation
   handler in `WikiArticleView.tsx` (not per-anchor `onClick`, which DOMPurify would strip
   anyway) — an internal wiki path navigates in-panel; anything else opens via

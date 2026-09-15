@@ -80,3 +80,125 @@
   color: var(--muted-foreground);
   margin: 0.6em 0;
 }
+
+/* Post-M4 §2 fix: MediaWiki's math extension renders formulas as inline
+   images that are black-on-transparent by default -- Fandom (and MediaWiki
+   generally) ship the `mw-invert`/`skin-invert` classes on those images
+   specifically so a dark skin's own CSS can `filter: invert()` them back to
+   readable. We never load that CSS, so the classes were present but inert:
+   the image renders as near-black text on our near-black background,
+   effectively invisible. Confirmed live via CDP against a real article
+   (Enchanting, Fandom) -- the formula under "Leveling XP" was unreadable
+   before this rule. */
+.wiki-article img.mw-invert,
+.wiki-article img.skin-invert {
+  filter: invert(1);
+}
+
+/* Post-M4 §2 fix: Fandom's "portable infobox" widget (`.portable-infobox`
+   and its `pi-*` children) carries no styling of its own in MediaWiki's raw
+   `action=parse` output -- the real look lives entirely in Fandom's own
+   site CSS, which this app never loads. Unstyled, it renders as a stack of
+   full-article-width label/value divs with no visual grouping -- confirmed
+   live via CDP against a real item page (Hyperion, Fandom): a ~700px-wide,
+   multi-thousand-pixel-tall wall of rows, nothing like a compact stat box.
+   Rebuilt here as a right-floated card matching this app's existing
+   panel/badge language (--card background, --border, --radius-md) rather
+   than Fandom's own visual design -- close enough to a stat box that a
+   reader recognizes the pattern, not a pixel match of Fandom's skin. */
+.wiki-article .portable-infobox {
+  float: right;
+  clear: right;
+  width: 270px;
+  max-width: 100%;
+  margin: 0 0 1em 1.25em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  overflow: hidden;
+  font-size: 0.85em;
+}
+
+.wiki-article .portable-infobox .pi-title,
+.wiki-article .portable-infobox .pi-header {
+  margin: 0;
+  padding: 0.5em 0.75em;
+  font-weight: 600;
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.wiki-article .portable-infobox .pi-data {
+  padding: 0.4em 0.75em;
+  border-bottom: 1px solid var(--border);
+}
+
+.wiki-article .portable-infobox .pi-data:last-child {
+  border-bottom: none;
+}
+
+.wiki-article .portable-infobox .pi-data-label {
+  margin: 0 0 0.15em;
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.wiki-article .portable-infobox .pi-data-value {
+  margin: 0;
+}
+
+.wiki-article .portable-infobox img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Post-M4 §2 fix: minecraft.wiki (wiki.gg) ships a *different* infobox
+   shape than Fandom's -- `.infobox` > `.infobox-title` +
+   `.infobox-panel` > `.infobox-row-container` > `.infobox-row-label` /
+   `.infobox-row-value` -- confirmed live via CDP against the same Hyperion
+   item on this second source. Same root cause as the Fandom case (no site
+   CSS loaded for it) and the same card treatment, just different selectors;
+   `.infobox-section-labels`' tab-switcher `<li>`s are already
+   `display:none` in the raw markup when there's only one section, so no
+   dead tab-click UI needs stripping here. */
+.wiki-article .infobox {
+  float: right;
+  clear: right;
+  width: 270px;
+  max-width: 100%;
+  margin: 0 0 1em 1.25em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  overflow: hidden;
+  font-size: 0.85em;
+}
+
+.wiki-article .infobox-title {
+  padding: 0.5em 0.75em;
+  font-weight: 600;
+  background: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.wiki-article .infobox-row-container {
+  padding: 0.4em 0.75em;
+  border-bottom: 1px solid var(--border);
+}
+
+.wiki-article .infobox-row-container:last-child {
+  border-bottom: none;
+}
+
+.wiki-article .infobox-row-label {
+  margin: 0 0 0.15em;
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.wiki-article .infobox img {
+  max-width: 100%;
+  height: auto;
+}
