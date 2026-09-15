@@ -450,6 +450,11 @@ get_bazaar_spreads(min_volume, limit) -> Vec<SpreadRow>  // flip candidates
 get_lowest_bin(item_id) -> Option<PriceQuote>
 get_sale_history(item_id, days) -> Vec<Sale>
 get_auction_stats(item_id, days) -> AuctionStats         // median, p25, p75, count
+// search_active_bins(query, limit) -> Vec<ActiveBinRef> also exists (added
+// during M2a, not in this original table) -- the Auction House panel
+// (post-M4 §6) reuses it as-is for its own browse/search list. No new
+// service was needed for that panel; all four calls above already existed
+// and simply had no UI surface before it.
 
 // items
 search_items(query, limit) -> Vec<ItemSummary>
@@ -593,6 +598,23 @@ raw uninterpreted dump of `ExtraAttributes` as `attributes_json`. It knows
 nothing about modifier percentages, reforges, or valuation. **M4b should
 build the full valuation engine and `nbt.rs` on top of this decode, not
 re-derive item identification from scratch.**
+
+- [x] **Retroactively added, post-M4 §6**: Auction House panel (checklist item added
+      here after the fact since it wasn't in the original M2 plan — the M2 checklist above only
+      ever specified the three backend services, not a panel to put them behind). Search/browse
+      `active_bins` via `search_active_bins` (added in M2a, reused as-is), a stats + sale-history
+      detail pane for a selected item via `get_lowest_bin`/`get_auction_stats`/`get_sale_history`
+      (also unchanged), and a `ah <item>` palette command following the `bz`/`recipe`/`forge`
+      naming convention. Follows the M3.5 Stage 2 design language: registered under the same
+      "Market" sidebar group as Bazaar/Forge with a `Gavel` icon, a search-list +
+      resizable-detail-pane split matching `BazaarPanel`'s own layout. Live-CDP-verified: browsing
+      300 real active listings sorted by price, searching "Hyperion" and opening its detail pane
+      (Lowest BIN, P25/median/P75, sale history), and the `ah hyperion` palette command
+      navigating to the same view. One real bug found and fixed during that verification: the
+      palette's item-level dedup (multiple reforge/star listings share one `item_id`) kept
+      whichever listing's decorated name happened to sort *last* by price — e.g. "Fabled
+      Hyperion ✪✪✪✪✪➎" instead of plain "Hyperion" — since results arrive price-ascending, fixed
+      by keeping the *first* match per `item_id` instead of the last.
 
 **M2b — Recipes**
 

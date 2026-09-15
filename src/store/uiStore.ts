@@ -41,6 +41,10 @@ interface UiState {
    * pre-fills and resolves that IGN. */
   inventoryValueNavTarget: string | null;
   setInventoryValueNavTarget: (ign: string | null) => void;
+  /** Set by the `ah <item>` palette command; the Auction House panel
+   * selects it and shows its stats/sale-history detail pane. */
+  selectedAuctionItemId: string | null;
+  setSelectedAuctionItemId: (itemId: string | null) => void;
 }
 
 export interface RecipeNavTarget {
@@ -85,4 +89,6 @@ export const useUiStore = create<UiState>((set) => ({
   setInspectorNavTarget: (target) => set({ inspectorNavTarget: target }),
   inventoryValueNavTarget: null,
   setInventoryValueNavTarget: (ign) => set({ inventoryValueNavTarget: ign }),
+  selectedAuctionItemId: null,
+  setSelectedAuctionItemId: (itemId) => set({ selectedAuctionItemId: itemId }),
 }));

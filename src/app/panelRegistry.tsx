@@ -3,6 +3,7 @@ import {
   CalendarClock,
   Coins,
   Flame,
+  Gavel,
   Grid2x2,
   Package2,
   ScrollText,
@@ -11,6 +12,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { AuctionHousePanel } from "@/panels/auctionHouse/AuctionHousePanel";
 import { BazaarPanel } from "@/panels/bazaar/BazaarPanel";
 import { ExternalToolPanel } from "@/panels/external/ExternalToolPanel";
 import { EXTERNAL_TOOLS } from "@/panels/external/externalTools";
@@ -55,6 +57,13 @@ const externalToolPanels: PanelDefinition[] = EXTERNAL_TOOLS.map((tool) => ({
 // they're built.
 export const PANEL_REGISTRY: PanelDefinition[] = [
   { id: "bazaar", title: "Bazaar", group: "Market", icon: Coins, component: BazaarPanel },
+  {
+    id: "auctionHouse",
+    title: "Auction House",
+    group: "Market",
+    icon: Gavel,
+    component: AuctionHousePanel,
+  },
   { id: "forge", title: "Forge", group: "Market", icon: Flame, component: ForgePanel },
   { id: "recipe", title: "Recipes", group: "Crafting", icon: Grid2x2, component: RecipePanel },
   { id: "profile", title: "Profile", group: "Player", icon: User, component: ProfilePanel },

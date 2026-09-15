@@ -30,6 +30,7 @@ const EXTERNAL_TOOL_ROUTES = EXTERNAL_TOOLS.flatMap((tool) =>
 );
 
 const BAZAAR_PREFIX = /^bz(?:\s+(.*))?$/i;
+const AH_PREFIX = /^ah(?:\s+(.*))?$/i;
 const RECIPE_PREFIX = /^recipe(?:\s+(.*))?$/i;
 const USES_PREFIX = /^uses(?:\s+(.*))?$/i;
 const FORGE_PREFIX = /^forge(?:\s+(.*))?$/i;
@@ -38,6 +39,14 @@ const TIMER_PREFIX = /^timer\s+(.+)$/i;
 const VALUE_PREFIX = /^value(?:\s+(.*))?$/i;
 const INV_PREFIX = /^inv\s+(.+)$/i;
 const BAZAAR_PALETTE_LIMIT = 20;
+const AH_PALETTE_LIMIT = 20;
+// search_active_bins sorts fuzzy matches by price ascending *before*
+// truncating to this limit, not by match relevance -- a low fetch limit lets
+// cheap, loosely-matched noise crowd out an expensive, exactly-matched item
+// (confirmed live: "ah hyperion" at limit 100 missed the actual Hyperion
+// listings). 300 matches the main panel's own browse limit and gives
+// dedup-by-item_id enough raw material to still surface them.
+const AH_PALETTE_FETCH_LIMIT = 300;
 const RECIPE_PALETTE_LIMIT = 20;
 const FORGE_PALETTE_LIMIT = 20;
 const WIKI_PALETTE_LIMIT = 10;
@@ -62,9 +71,13 @@ export function CommandPalette() {
   const bumpTimersFocus = useUiStore((s) => s.bumpTimersFocus);
   const setInspectorNavTarget = useUiStore((s) => s.setInspectorNavTarget);
   const setInventoryValueNavTarget = useUiStore((s) => s.setInventoryValueNavTarget);
+  const setSelectedAuctionItemId = useUiStore((s) => s.setSelectedAuctionItemId);
 
   const bazaarQuery = search.match(BAZAAR_PREFIX)?.[1] ?? null;
   const inBazaarMode = bazaarQuery !== null;
+
+  const ahQuery = search.match(AH_PREFIX)?.[1] ?? null;
+  const inAhMode = ahQuery !== null;
 
   const recipeQuery = search.match(RECIPE_PREFIX)?.[1] ?? null;
   const usesQuery = search.match(USES_PREFIX)?.[1] ?? null;
@@ -95,6 +108,7 @@ export function CommandPalette() {
 
   const inSpecialMode =
     inBazaarMode ||
+    inAhMode ||
     inRecipeMode ||
     inUsesMode ||
     inForgeMode ||
@@ -108,6 +122,25 @@ export function CommandPalette() {
     queryFn: () => api.searchBazaar(bazaarQuery ?? "", BAZAAR_PALETTE_LIMIT),
     enabled: inBazaarMode,
   });
+
+  const { data: ahBinResults } = useQuery({
+    queryKey: ["palette-ah-search", ahQuery],
+    queryFn: () => api.searchActiveBins(ahQuery ?? "", AH_PALETTE_FETCH_LIMIT),
+    enabled: inAhMode,
+  });
+  // One row per item, not per listing -- a popular item can have dozens of
+  // active bins (reforges/star upgrades share the same item_id despite
+  // very different display names, e.g. "Hyperion" vs "Fabled Hyperion
+  // ✪✪✪✪✪➎"), and the palette is for jumping to an item's AH view, not
+  // picking a specific listing. Keeps the *first* match per item_id, not
+  // the last -- results arrive price-sorted ascending, so that's the
+  // cheapest listing, which is consistently the plain, undecorated name
+  // rather than whichever reforge/star variant happened to sort last.
+  const dedupedAhResults = new Map<string, NonNullable<typeof ahBinResults>[number]>();
+  for (const r of ahBinResults ?? []) {
+    if (!dedupedAhResults.has(r.item_id)) dedupedAhResults.set(r.item_id, r);
+  }
+  const ahResults = Array.from(dedupedAhResults.values()).slice(0, AH_PALETTE_LIMIT);
 
   // `value <item>` reuses the same NEU-REPO item search `recipe <item>`
   // does -- a "clean" base item to inspect, not a specific real instance.
@@ -167,7 +200,7 @@ export function CommandPalette() {
     <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen}>
       <Command shouldFilter={!inSpecialMode}>
         <CommandInput
-          placeholder="Type a command, 'bz <item>', 'recipe <item>', 'forge <item>', 'wiki <query>', 'value <item>', 'inv <ign>', or 'timer 45m <label>'..."
+          placeholder="Type a command, 'bz <item>', 'ah <item>', 'recipe <item>', 'forge <item>', 'wiki <query>', 'value <item>', 'inv <ign>', or 'timer 45m <label>'..."
           value={search}
           onValueChange={setSearch}
         />
@@ -241,6 +274,24 @@ export function CommandPalette() {
                   }
                 >
                   <span>{r.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {inAhMode && (
+            <CommandGroup heading="Auction House">
+              {ahResults.map((r) => (
+                <CommandItem
+                  key={r.item_id}
+                  value={r.item_id}
+                  onSelect={() =>
+                    runCommand(() => {
+                      setActiveSectionId("auctionHouse");
+                      setSelectedAuctionItemId(r.item_id);
+                    })
+                  }
+                >
+                  <span>{r.item_name}</span>
                 </CommandItem>
               ))}
             </CommandGroup>
