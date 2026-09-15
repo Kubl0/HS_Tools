@@ -1,12 +1,14 @@
 use tauri::{AppHandle, State};
 
 use crate::ai::provider::{self, ChatConfig, ChatTurn};
+use crate::ai::tools as ai_tools;
 use crate::db::Db;
 use crate::logs::{self, LogDir};
 use crate::services::auctions;
 use crate::services::bazaar;
 use crate::services::calendar;
 use crate::services::craft;
+use crate::services::external_tools;
 use crate::services::forge;
 use crate::services::profile;
 use crate::services::timers;
@@ -494,4 +496,32 @@ pub async fn stream_ai_chat(
     provider::stream_chat(&config, &turns, &tools, &mut on_event)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn compare_upgrade(
+    db: State<'_, Db>,
+    from: auctions::ActiveBinRef,
+    to: auctions::ActiveBinRef,
+) -> Result<valuation::UpgradeVerdict, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    Ok(valuation::compare_upgrade_active_bins(&conn, &from, &to))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn list_external_tools() -> Vec<external_tools::ExternalTool> {
+    external_tools::list_external_tools()
+}
+
+/// The AI-facing tool catalog (docs/SPEC.md §5, §8 M5): name, description,
+/// and JSON-Schema input shape for every tool this build exposes. The
+/// frontend fetches this once per chat session and sends it straight
+/// through as the provider request's `tools` list -- it never hand-builds
+/// tool schemas itself.
+#[tauri::command]
+#[specta::specta]
+pub fn list_ai_tools() -> Vec<provider::AiToolDef> {
+    ai_tools::list_ai_tools()
 }

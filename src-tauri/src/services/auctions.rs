@@ -133,7 +133,7 @@ pub fn get_auction_stats(
 /// `nbt::ItemStack` via `services::valuation::item_stack_from_stored_identity`
 /// (M4d), so the Item Inspector can select a real listing to value instead
 /// of only pasting raw bytes.
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, schemars::JsonSchema)]
 pub struct ActiveBinRef {
     pub uuid: String,
     pub item_id: String,

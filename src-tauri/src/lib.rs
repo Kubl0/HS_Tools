@@ -72,6 +72,9 @@ fn build_specta_builder() -> Builder<tauri::Wry> {
             commands::clear_ai_api_key,
             commands::get_ollama_status,
             commands::stream_ai_chat,
+            commands::compare_upgrade,
+            commands::list_external_tools,
+            commands::list_ai_tools,
         ])
         .events(collect_events![
             ingest::timers::TimerNotification,

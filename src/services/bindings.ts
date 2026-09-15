@@ -267,6 +267,16 @@ export const commands = {
 	 *  trip, it has no loop or cap of its own.
 	 */
 	streamAiChat: (requestId: string, config: ChatConfig, turns: ChatTurn[], tools: AiToolDef[]) => typedError<null, string>(__TAURI_INVOKE("stream_ai_chat", { requestId, config, turns, tools })),
+	compareUpgrade: (from: ActiveBinRef, to: ActiveBinRef) => typedError<UpgradeVerdict, string>(__TAURI_INVOKE("compare_upgrade", { from, to })),
+	listExternalTools: () => __TAURI_INVOKE<ExternalTool[]>("list_external_tools"),
+	/**
+	 *  The AI-facing tool catalog (docs/SPEC.md §5, §8 M5): name, description,
+	 *  and JSON-Schema input shape for every tool this build exposes. The
+	 *  frontend fetches this once per chat session and sends it straight
+	 *  through as the provider request's `tools` list -- it never hand-builds
+	 *  tool schemas itself.
+	 */
+	listAiTools: () => __TAURI_INVOKE<AiToolDef[]>("list_ai_tools"),
 };
 
 /** Events */
@@ -458,6 +468,20 @@ export type DungeonsSummary = {
 	catacombs_xp: number | null,
 	classes_xp: DungeonClassesXp,
 	selected_class: string | null,
+};
+
+export type ExternalTool = {
+	id: string,
+	name: string,
+	covers: string,
+	when_to_use: string,
+	/**
+	 *  Static config, never stale -- always `0`. Present for consistency
+	 *  with every other service return type (§5: "every return type
+	 *  carries a `data_age_seconds` field"), not because this one can ever
+	 *  actually go stale.
+	 */
+	data_age_seconds: number,
 };
 
 export type ForgeIngredient = {
@@ -895,6 +919,11 @@ export type SpreadRow = {
 	data_age_seconds: number,
 };
 
+export type StatDelta = {
+	label: string,
+	delta: number | null,
+};
+
 export type Timer = {
 	id: number,
 	label: string,
@@ -960,6 +989,11 @@ export type UnpricedModifier = {
 	 *  table) — enough to inspect or debug later. Never dropped.
 	 */
 	raw: string,
+};
+
+export type UpgradeVerdict = {
+	cost_delta: number | null,
+	stat_delta: StatDelta[],
 };
 
 export type ValuationModifier = {

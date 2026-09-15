@@ -160,3 +160,8 @@ export function createProvider(kind: ProviderKind): ChatProvider {
       return new AnthropicProvider();
   }
 }
+
+/** Fetched once per chat session and sent straight through as `tools` -- never hand-built (see this file's own header comment). */
+export async function listAiTools(): Promise<AiToolDef[]> {
+  return commands.listAiTools();
+}

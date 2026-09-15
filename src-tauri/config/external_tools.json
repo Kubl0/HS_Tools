@@ -1,0 +1,8 @@
+[
+  {
+    "id": "sky-mutations",
+    "name": "Sky Mutations",
+    "covers": "Crop mutation combos, the mutation calculator, and the greenhouse layout planner for the Garden.",
+    "when_to_use": "Any question about mutations, mutation combos/percentages, or planning a greenhouse layout. This app cannot see inside this panel or query its data -- open it (`mut`/`mutcalc`/`greenhouse` in the command palette) instead of guessing at mechanics."
+  }
+]

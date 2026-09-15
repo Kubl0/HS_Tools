@@ -157,8 +157,6 @@ pub(crate) struct StatDelta {
     pub delta: f64,
 }
 
-#[allow(dead_code)]
-// consumed by M5's AI chat tool layer (docs/SPEC.md §5) -- not part of 4d's UI scope, no command wraps compare_upgrade this session
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub(crate) struct UpgradeVerdict {
     pub cost_delta: f64,
@@ -1105,7 +1103,6 @@ fn parse_lore_stats(lore: &[String]) -> HashMap<String, f64> {
     stats
 }
 
-#[allow(dead_code)] // consumed by M5's AI chat tool layer (docs/SPEC.md §5) -- not part of 4d's UI scope, no command wraps this this session
 pub(crate) fn compare_upgrade(
     conn: &Connection,
     from: &nbt::ItemStack,
@@ -1133,6 +1130,33 @@ pub(crate) fn compare_upgrade(
         cost_delta,
         stat_delta,
     }
+}
+
+/// AI-tool-facing wrapper around `compare_upgrade` (M5): the model only ever
+/// has two `ActiveBinRef`s to compare (from a prior `search_active_bins`
+/// call), never a raw `nbt::ItemStack` -- reconstructs both via
+/// `item_stack_from_stored_identity`, same as `value_active_bin` does for a
+/// single listing.
+pub(crate) fn compare_upgrade_active_bins(
+    conn: &Connection,
+    from: &crate::services::auctions::ActiveBinRef,
+    to: &crate::services::auctions::ActiveBinRef,
+) -> UpgradeVerdict {
+    let from_item = item_stack_from_stored_identity(
+        Some(from.item_id.clone()),
+        Some(from.count),
+        Some(from.item_name.clone()),
+        None,
+        from.attributes_json.clone(),
+    );
+    let to_item = item_stack_from_stored_identity(
+        Some(to.item_id.clone()),
+        Some(to.count),
+        Some(to.item_name.clone()),
+        None,
+        to.attributes_json.clone(),
+    );
+    compare_upgrade(conn, &from_item, &to_item)
 }
 
 pub(crate) fn value_inventory(conn: &Connection, items: &[nbt::ItemStack]) -> Vec<ItemValuation> {

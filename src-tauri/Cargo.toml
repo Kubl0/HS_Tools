@@ -31,7 +31,7 @@ keyring = "4.2.0"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros"] }
 thiserror = "2.0.20"
 specta-typescript = "0.0.12"
-specta = { version = "2.0.0-rc.25", features = ["derive"] }
+specta = { version = "2.0.0-rc.25", features = ["derive", "serde_json"] }
 tauri-specta = { version = "2.0.0-rc.21", features = ["typescript", "derive"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 governor = "0.6"
@@ -42,6 +42,7 @@ base64 = "0.22"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 dirs = "5"
+schemars = "0.8"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

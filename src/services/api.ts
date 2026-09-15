@@ -100,6 +100,7 @@ export const api = {
   setAiApiKey: (key: string) => unwrap(commands.setAiApiKey(key)),
   clearAiApiKey: () => unwrap(commands.clearAiApiKey()),
   getOllamaStatus: (baseUrl: string, model: string) => commands.getOllamaStatus(baseUrl, model),
+  listAiTools: () => commands.listAiTools(),
 };
 
 export type BazaarInterval = "5m" | "1h" | "1d";
