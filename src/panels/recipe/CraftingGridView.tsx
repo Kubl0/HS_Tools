@@ -156,15 +156,20 @@ export function CraftingGridView({
               ingredient={ingredient}
               showCost={showCost}
               isExpanded={expandedCell === cellIndex}
-              onToggleExpand={() =>
-                setExpandedCell((current) => {
-                  const next = current === cellIndex ? null : cellIndex;
-                  if (next !== null && ingredient) {
-                    onPreviewItem?.(ingredient.node.item_id);
-                  }
-                  return next;
-                })
-              }
+              onToggleExpand={() => {
+                const next = expandedCell === cellIndex ? null : cellIndex;
+                // Calling onPreviewItem (which sets state in the parent
+                // RecipePanel) from inside setExpandedCell's updater used to
+                // trigger React's "Cannot update a component while
+                // rendering a different component" warning -- updaters can
+                // run during render, so a cross-component setState inside
+                // one is never safe. Plain sequential calls in this click
+                // handler avoid that entirely.
+                if (next !== null && ingredient) {
+                  onPreviewItem?.(ingredient.node.item_id);
+                }
+                setExpandedCell(next);
+              }}
               onNavigate={onNavigate}
             />
           );
