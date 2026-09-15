@@ -146,3 +146,53 @@ Look specifically for:
 **Do not fix anything found here automatically.** Produce a written, prioritized list —
 what's broken, where, how you'd classify severity — and stop. The next session decides
 what to act on and in what order.
+
+---
+
+## §8 findings (2026-09-15)
+
+Full CDP walkthrough of every panel (Bazaar, Auction House, Forge, Recipes incl. the
+Bazaar split view, Profile, Item Inspector, Inventory Value, Wiki incl. both sources,
+Timers, Sky Mutations incl. all four tabs, Logs, Settings), the `bz`/`ah`/`recipe`/`uses`/
+`forge`/`wiki`/`timer`/`value`/`inv` palette commands plus the External Tools palette
+group, and both populated and empty states throughout. Nothing fixed; ranked by severity.
+
+**Medium — real bug, reproducible**
+- `CraftingGridView.tsx:159-167` (Recipes panel, both standalone and the Forge/Recipes
+  Bazaar split view): expanding a grid cell calls `onPreviewItem?.(...)` *inside* the
+  updater function passed to `setExpandedCell`, i.e. one component's setter is invoked
+  from inside a different state's update callback. React logs "Cannot update a component
+  (`RecipePanel`) while rendering a different component (`CraftingGridView`)" every time —
+  reproduced twice, independently, just by expanding any ingredient cell with a preview
+  callback wired up. No visible breakage observed in this pass (the Bazaar preview pane
+  did update correctly both times), but it's flagged by React as a real correctness risk
+  ("this can lead to lost updates"), not just noise. Fix shape: call `onPreviewItem` in a
+  plain click handler before/after `setExpandedCell`, not inside its updater.
+
+**Low — data oddity, unconfirmed**
+- Bazaar panel: `Amalgamated Crimsonite (Old)` shows Buy/Sell/Spread all `0.0`. Could be a
+  genuinely dead/delisted product (zero real orders) rendering correctly, or a real data
+  gap — not investigated further since it wasn't flagged as in-scope for this pass; worth
+  a look if it recurs for other items.
+
+**Already known, not new — no action needed here**
+- Generic "paper"-style icons on some crafting-grid ingredients (e.g. several ingredients
+  under Hyperion): expected residue of §1's fix only self-healing rows that were
+  `unavailable`, not already-cached wrong `vanilla` rows — documented in that section and
+  in `docs/SPEC.md`'s §3.6 revisit-gate note.
+- Tofu-glyph decorative stat icons on minecraft.wiki item infoboxes (Damage/Strength/etc.)
+  — documented and deliberately left alone in §2's commit (custom icon webfont neither
+  wiki ships in API output).
+
+**Not reproducible — historical, mentioned for completeness**
+- A one-time `ReferenceError: AuctionDetailPane is not defined` was logged during this
+  session, but only once, at the exact moment `BazaarDetailPane.tsx` was mid-edit during
+  §5's own development (a Vite HMR module-boundary artifact, not a shipped bug) — confirmed
+  gone in every subsequent load, including this QA pass's own fresh reloads.
+
+**Everything else checked came back clean**: every panel's empty state is an explicit
+message, not a blank screen; every tested palette command (including all four Sky
+Mutations tabs and the Greenhouse planner route) navigated to the right place and did
+what its label said; no dead buttons or unhandled clicks found; Settings correctly
+reflects real configured/unconfigured state (Hypixel API key genuinely unset, which is
+why Profile/Inventory Value show their "needs a key" message — not a bug).
