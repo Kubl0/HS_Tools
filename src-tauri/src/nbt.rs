@@ -59,7 +59,6 @@ use crate::ingest::neu_repo::{extract_tier, strip_color_codes};
 /// A single decoded item stack. Every field is best-effort: a missing or
 /// unrecognized tag yields `None`/empty rather than failing the whole
 /// decode (CLAUDE.md "Data safety").
-#[allow(dead_code)] // consumed by services::valuation, M4c — not wired up yet by design (Scope guard)
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct ItemStack {
     /// Top-level legacy Minecraft numeric item id (e.g. `397` for

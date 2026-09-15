@@ -1184,24 +1184,102 @@ reasoning. Total networth is deferred to M6 and is optional.
   it for whichever milestone actually needs it (likely 4c, alongside `services/valuation.rs`).
 
 **4c — valuation engine (`services/valuation.rs`)** — the actual work
-- [ ] `value_item(item) -> ItemValuation` returning `{ base, modifiers[], total, unpriced[] }`
-- [ ] Price resolution order per component: bazaar → lowest BIN → sale median → NPC
-- [ ] Tier 1 modifiers (ship these first, ~90% of real value):
+- [x] `value_item(item) -> ItemValuation` returning `{ base, modifiers[], total, unpriced[] }`
+- [x] Price resolution order per component: bazaar → lowest BIN → sale median → NPC
+- [x] Tier 1 modifiers (ship these first, ~90% of real value):
       enchantments, reforge, recombobulator, hot potato books, fuming potato books,
-      stars / master stars, gemstones, unlocked gemstone slots, pet level XP, pet items
-- [ ] Tier 2 modifiers (add incrementally):
+      stars / master stars, gemstones, ~~unlocked gemstone slots~~, pet level XP, pet items —
+      slot-*unlock* cost specifically was **not** shipped this session (deliberate, confirmed
+      with the user); occupied gems themselves are fully priced. See implementation notes.
+- [x] Tier 2 modifiers (add incrementally):
       attributes & attribute shards, wither skull scrolls, art of war, art of peace, dyes,
       runes, enrichments, drill parts, Shen's auction price paid, silex, power scrolls
-- [ ] Modifier credit percentages in **one config table**, not scattered constants.
+- [x] Modifier credit percentages in **one config table**, not scattered constants.
       Follow SkyHelper's published convention as the starting point (enchants 85%,
       recomb 80%, fuming 60%, art of war 60%, essence 75%, dyes 90%, attributes 100%,
       counter-strike 20%). These are community convention and change — make them editable.
-- [ ] Anything unrecognized goes into `unpriced[]` with its raw tag. **Never silently
+- [x] Anything unrecognized goes into `unpriced[]` with its raw tag. **Never silently
       value an unknown modifier at zero** — that produces confidently wrong numbers.
-- [ ] `compare_upgrade(from, to)` — cost delta plus stat delta, the tool the AI actually
+- [x] `compare_upgrade(from, to)` — cost delta plus stat delta, the tool the AI actually
       needs for "what should I buy next"
-- [ ] `value_inventory` — map `value_item` across a profile, sorted descending
-- [ ] Cache valuations in `item_valuations` keyed by item hash + price epoch
+- [x] `value_inventory` — map `value_item` across a profile, sorted descending
+- [x] Cache valuations in `item_valuations` keyed by item hash + price epoch
+
+**4c implementation notes:**
+- **Built and shipped without a working Hypixel API key**, same account-age-gate blocker as
+  4a/4b (§10 row 17, re-checked with the user before starting — still not cleared). Everything
+  here is exercised against 4b's real-schema fixtures (`weapon_full_enchants.b64`,
+  `armor_boots.b64`, themselves transcribed from a real player's real items) and against this
+  machine's own real, live-polled bazaar data (`sbc.db`'s `bazaar_snapshots`) — not invented.
+  Reuses `services::craft::resolve_market_price` (the same resolver `services::forge` already
+  reuses) rather than a second resolver, per the user's explicit instruction.
+- **`services/items.rs` (new)** is the ID-normalization layer §9's "Item ID mismatches" gotcha
+  called for, built now rather than patched in later per that gotcha's own instruction.
+  `enchant_bazaar_id`/`master_star_bazaar_id`/`gem_bazaar_id` were each checked against real
+  bazaar product IDs pulled from this machine's own `sbc.db` before being written (not recalled
+  from memory): `ENCHANTMENT_<NAME>_<LEVEL>`, ordinal-word master stars
+  (`FIRST_MASTER_STAR`..`FIFTH_MASTER_STAR` — **only `FIRST` and `FIFTH` individually confirmed
+  present** in this account's real snapshot; `SECOND`/`THIRD`/`FOURTH` are inferred from the
+  pattern, not each independently confirmed), and `<QUALITY>_<TYPE>_GEM`.
+- **Two deliberate scope trims, confirmed with the user before implementation (not silently
+  dropped or silently padded with guesses):**
+  1. Gemstone *slot-unlock* cost is not priced. Determining which slots were purchased (vs. the
+     base item's own default layout) needs `ingest::neu_repo`'s item definitions cross-
+     referenced against the player's item instance — not wired for this purpose — and no
+     verified per-slot unlock-cost table exists anywhere in this codebase. Occupied gems
+     themselves are fully priced (`price_gemstones`, handles both real slot shapes — see below).
+  2. `config/reforge_stones.json` is deliberately small: only 4 entries (`hyper`, `jerry`,
+     `radioactive`, `suspicious`), each independently confirmed present in real bazaar data this
+     session, rather than a confident ~50-entry table recalled from training data. Most reforges
+     land in `unpriced[]` with their raw name — a wrong stone-id guess would have silently
+     mispriced every item carrying that reforge, worse than an honest gap.
+- **Gemstone slot parsing handles two real shapes in the same `ExtraAttributes.gems` compound**
+  (confirmed via 4b's own real `armor_boots.b64` fixture, which has both): a *fixed-type* slot
+  where the key names the gem type directly (`"SAPPHIRE_0": "FINE"`) and a *universal* slot where
+  a companion `"<SLOT>_gem"` key names the chosen type (`"COMBAT_0": "FINE"` +
+  `"COMBAT_0_gem": "SAPPHIRE"`). Caught during plan review, before implementation, by checking
+  the plan's original one-shape description against this real fixture.
+- **`item_hash`** is a hand-written FNV-1a hash (no new dependency — `sha2` was considered and
+  rejected; `std`'s `DefaultHasher` was also rejected, since `std` documents it as unstable
+  across Rust versions, which would silently orphan cache rows after a toolchain bump) over
+  `skyblock_id` + a canonical sort of the item's entire raw `ExtraAttributes` map — hashing the
+  whole map rather than an enumerated field list means a future modifier automatically
+  participates in cache-key uniqueness with no update needed here.
+- **`price_epoch`** (named in this doc's own schema sketch, §3, but never defined until now) is
+  the latest bazaar-sweep timestamp (`meta.last_bazaar_sweep`) — confirmed with the user. A
+  cached valuation is treated as stale once a newer sweep has completed, regardless of which
+  specific price source actually priced any one component.
+- **`compare_upgrade`'s stat delta is parsed from each item's own `lore` text** (the numeric
+  lines Hypixel already prints, e.g. `"§7Damage: §c+120"`), not computed via an independent stat
+  formula — confirmed with the user; no verified stat-calculation table exists in this codebase,
+  same category CLAUDE.md's data-safety rule already governs for skill/slayer/dungeon levels
+  (4a) and pet XP curves (below).
+- **Pet items get no XP→level conversion**, for the same reason 4a declined to compute
+  skill/slayer/dungeon levels from raw XP: no verified per-rarity XP curve table exists here.
+  `ExtraAttributes.petInfo` (a JSON-*string*, not native NBT — confirmed real structural
+  oddity) is parsed for `type`/`tier`; pricing is attempted via a constructed, explicitly
+  `provisional: true` candidate id and is expected to land in `unpriced[]` for most real pets —
+  that is the correct, honest outcome, not a bug.
+- **Tier 2's `ExtraAttributes` key names are unverified against any real sample or live
+  payload this session** — unlike several Tier 1 fields (`rarity_upgrades`, `modifier`,
+  `hot_potato_count`, `gems`), which came from 4b's real, transcribed fixture data. Each Tier 2
+  handler is flagged individually in `services/valuation.rs`'s own module doc comment;
+  `attributes` and `runes` specifically are recognized but never priced at all this session (no
+  verified pricing convention found for either), always landing in `unpriced[]`.
+- **`hot_potato_count`'s split at 10** (0-10 = Hot Potato Books, any amount past 10 up to 15 =
+  Fuming Potato Books stacked on top) is documented SkyBlock game mechanics, not independently
+  confirmed against a real sample this session — only the field's existence and 0-10 range came
+  from 4b's real `armor_boots.b64` fixture (`hot_potato_count: 10`).
+- **`cargo test` confirmed still broken on this machine**, identically to the existing §9
+  gotcha. Verified via `cargo build --lib --tests` + `cargo clippy --all-targets -- -D warnings`
+  (both clean), plus two temporary, immediately-deleted `[[bin]]` targets (one for Tier 1
+  scenarios, one for Tier 2) that ran the real `value_item`/`compare_upgrade`/`value_inventory`
+  logic against a real temp-file SQLite DB (`db::init`, migrations included) and printed results
+  checked by hand against every assertion in `services::valuation`'s own test module before that
+  module was trusted — same workaround 4b established, applied a second time.
+- Two commits, per CLAUDE.md's "commit per logical unit" rule: Tier 1 + infrastructure
+  (`services/items.rs`, the migration, both config files, `value_item`/`compare_upgrade`/
+  `value_inventory`, Tier 1 handlers), then Tier 2 handlers separately.
 
 **4d — UI**
 - [ ] Item inspector panel: paste/select an item, see the modifier breakdown line by line
@@ -1419,7 +1497,7 @@ Still open, defaults apply until you say otherwise:
 | 9 | Project name | `sbc` placeholder |
 | 12 | Custom Minecraft install path (not auto-detected) | **Not yet settable** — no settings field exists; a non-default install location means vanilla icons stay unavailable until this is added |
 | 15 | Unified "asset sources" settings (manual jar path + manual pack path) | **Not yet built** — a manual override matters most as a fallback for a machine `find_hypixel_pack`/`find_minecraft_jar` can't auto-locate (e.g. an unsupported launcher); worth adding now that auto-discovery (#13) is live and its blind spots are known |
-| 17 | Hypixel Developer Dashboard key — 31-day account-age gate on this account | **Still blocked as of 4b's start.** Hypixel requires the requesting account to be at least 31 days old before it will issue a key from the dashboard; checked before starting M4a per this row and it hadn't cleared, re-checked with the user directly before starting 4b — still hadn't. M4a (§8) was built as far as possible without one — Mojang resolution and tracked-player persistence are keyless and fully live-verified; the keyed `/skyblock/profiles` fetch and its member-schema parsing are unverified (see the §9 gotcha) until a key exists. 4b (§8) shipped the same way: `nbt.rs`'s decode is grounded in a real third-party item dataset rather than a live payload, and is explicitly flagged unverified (see 4b's implementation notes). **Re-check this row's status before starting 4c** — its valuation engine is the first thing that will actually call `nbt.rs` against real inventory data, and is also where 4b's deliberately-unresolved "what counts as an empty slot" question needs a real answer |
+| 17 | Hypixel Developer Dashboard key — 31-day account-age gate on this account | **Still blocked as of 4c's start.** Hypixel requires the requesting account to be at least 31 days old before it will issue a key from the dashboard; checked before starting M4a and re-checked with the user directly before both 4b and 4c — still hadn't cleared each time. M4a (§8) was built as far as possible without one — Mojang resolution and tracked-player persistence are keyless and fully live-verified; the keyed `/skyblock/profiles` fetch and its member-schema parsing are unverified (see the §9 gotcha) until a key exists. 4b (§8) shipped the same way: `nbt.rs`'s decode is grounded in a real third-party item dataset rather than a live payload. 4c (§8) shipped the same way too: `services::valuation`'s *pricing* logic is well-grounded (real local bazaar data from actual polling, queried directly this session), but 4b's deliberately-unresolved "what counts as an empty slot" question is still open, and Tier 2's `ExtraAttributes` key names are entirely unverified recalled knowledge (see 4c's implementation notes). **Re-check this row's status before starting 4d** — the UI layer is where a real player's real inventory would first flow through this whole M4 pipeline end to end, and is the natural point to also revisit the two scope trims 4c made (gemstone slot-unlock cost, the deliberately-small reforge table) if a key is available by then |
 
 ---
 

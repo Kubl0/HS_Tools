@@ -1157,3 +1157,67 @@ pub fn remove_tracked_player(conn: &Connection, uuid: &str) -> rusqlite::Result<
     conn.execute("DELETE FROM tracked_players WHERE uuid = ?1", params![uuid])?;
     Ok(())
 }
+
+// --- item_valuations (docs/SPEC.md §3, §8 M4c) -----------------------------
+
+pub struct ItemValuationRow {
+    pub base: Option<f64>,
+    pub total: f64,
+    pub breakdown_json: String,
+    pub unpriced_json: String,
+    pub computed_at: i64,
+}
+
+pub fn get_item_valuation(
+    conn: &Connection,
+    item_hash: &str,
+    price_epoch: i64,
+) -> rusqlite::Result<Option<ItemValuationRow>> {
+    conn.query_row(
+        "SELECT base, total, breakdown_json, unpriced_json, computed_at
+         FROM item_valuations WHERE item_hash = ?1 AND price_epoch = ?2",
+        params![item_hash, price_epoch],
+        |row| {
+            Ok(ItemValuationRow {
+                base: row.get(0)?,
+                total: row.get(1)?,
+                breakdown_json: row.get(2)?,
+                unpriced_json: row.get(3)?,
+                computed_at: row.get(4)?,
+            })
+        },
+    )
+    .optional()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn upsert_item_valuation(
+    conn: &Connection,
+    item_hash: &str,
+    price_epoch: i64,
+    base: Option<f64>,
+    total: f64,
+    breakdown_json: &str,
+    unpriced_json: &str,
+    computed_at: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO item_valuations
+            (item_hash, price_epoch, base, total, breakdown_json, unpriced_json, computed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(item_hash, price_epoch) DO UPDATE SET
+            base = excluded.base, total = excluded.total,
+            breakdown_json = excluded.breakdown_json, unpriced_json = excluded.unpriced_json,
+            computed_at = excluded.computed_at",
+        params![
+            item_hash,
+            price_epoch,
+            base,
+            total,
+            breakdown_json,
+            unpriced_json,
+            computed_at
+        ],
+    )?;
+    Ok(())
+}

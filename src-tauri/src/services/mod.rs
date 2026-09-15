@@ -3,6 +3,8 @@ pub mod bazaar;
 pub mod calendar;
 pub mod craft;
 pub mod forge;
+pub mod items;
 pub mod profile;
 pub mod timers;
+pub mod valuation;
 pub mod wiki;

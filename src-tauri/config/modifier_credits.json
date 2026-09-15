@@ -1,0 +1,27 @@
+{
+  "source": "https://github.com/Altpapier/SkyHelper-Networth (published modifier credit convention, community standard per docs/SPEC.md §11)",
+  "verified_at": null,
+  "provisional": true,
+  "provisional_reason": "These percentages are community convention, not fact, and shift as the community re-litigates them (docs/SPEC.md §9). Eight entries (enchantment, recombobulator, fuming_potato_book, art_of_war, essence, dye, attribute, counter_strike) come from SkyHelper's published convention; the rest (hot_potato_book, master_star, gemstone, pet_item, reforge, art_of_peace, enrichment, drill_part, silex, power_scroll, shens_price_paid) had no published discount convention found this session and default to full credit (1.00) until a real source says otherwise. Do not treat any of these as settled fact.",
+  "credits": {
+    "enchantment": 0.85,
+    "recombobulator": 0.80,
+    "hot_potato_book": 1.00,
+    "fuming_potato_book": 0.60,
+    "master_star": 1.00,
+    "gemstone": 1.00,
+    "pet_item": 1.00,
+    "reforge": 1.00,
+    "art_of_war": 0.60,
+    "art_of_peace": 1.00,
+    "essence": 0.75,
+    "dye": 0.90,
+    "attribute": 1.00,
+    "counter_strike": 0.20,
+    "enrichment": 1.00,
+    "drill_part": 1.00,
+    "silex": 1.00,
+    "power_scroll": 1.00,
+    "shens_price_paid": 1.00
+  }
+}

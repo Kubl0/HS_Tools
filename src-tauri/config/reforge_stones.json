@@ -1,0 +1,12 @@
+{
+  "source": null,
+  "verified_at": null,
+  "provisional": true,
+  "provisional_reason": "Deliberately incomplete. Reforge -> stone-item-id mapping is real static game knowledge, but confidently listing all ~50 known reforges from training-data recall risks a wrong stone id silently mispricing every item with that reforge (docs/SPEC.md §9: modifier percentages/mappings are convention, not fact, and CLAUDE.md's data-safety rule applies just as much to an ID mapping as to a numeric threshold table). Only the entries below have their stone item id independently confirmed present in this machine's own real bazaar data (sbc.db, bazaar_snapshots) this session -- the reforge-name-to-stone pairing itself is still recalled knowledge, not fetched, so treat these as provisional too. A reforge name not listed here is priced as unpriced[] with its raw name, never guessed. Expand only after verifying both halves (the pairing and the id) against the game or a citable source -- do not add entries from memory alone.",
+  "stones": {
+    "hyper": "HYPER_CATALYST",
+    "jerry": "JERRY_STONE",
+    "radioactive": "RADIOACTIVE_VIAL",
+    "suspicious": "SUSPICIOUS_VIAL"
+  }
+}
