@@ -347,6 +347,13 @@ pub fn cancel_timer(db: State<'_, Db>, id: i32) -> Result<(), String> {
 
 #[tauri::command]
 #[specta::specta]
+pub fn dismiss_timer(db: State<'_, Db>, id: i32) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    timers::dismiss_timer(&conn, id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn resolve_player(
     db: State<'_, Db>,
     ign: String,

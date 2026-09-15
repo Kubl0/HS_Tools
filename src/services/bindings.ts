@@ -196,8 +196,15 @@ export const commands = {
 	 */
 	meta_json: string | null,
 	data_age_seconds: number,
+	/**
+	 *  `None` while counting down; set the moment it fires. The panel
+	 *  renders a fired timer as "Done" with a Dismiss action instead of a
+	 *  countdown -- `dismiss_timer` is the only thing that clears this.
+	 */
+	fired_at: number | null,
 } | null, string>(__TAURI_INVOKE("create_forge_timer", { recipeId, quickForgeLevel })),
 	cancelTimer: (id: number) => typedError<null, string>(__TAURI_INVOKE("cancel_timer", { id })),
+	dismissTimer: (id: number) => typedError<null, string>(__TAURI_INVOKE("dismiss_timer", { id })),
 	resolvePlayer: (ign: string) => typedError<{
 	uuid: string,
 	ign: string,
@@ -806,6 +813,12 @@ export type Timer = {
 	 */
 	meta_json: string | null,
 	data_age_seconds: number,
+	/**
+	 *  `None` while counting down; set the moment it fires. The panel
+	 *  renders a fired timer as "Done" with a Dismiss action instead of a
+	 *  countdown -- `dismiss_timer` is the only thing that clears this.
+	 */
+	fired_at: number | null,
 };
 
 /**

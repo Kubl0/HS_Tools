@@ -60,6 +60,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0013_item_valuations",
         include_str!("migrations/0013_item_valuations.sql"),
     ),
+    (
+        "0014_timer_fired_at",
+        include_str!("migrations/0014_timer_fired_at.sql"),
+    ),
 ];
 
 pub fn init(db_path: &Path) -> rusqlite::Result<Db> {

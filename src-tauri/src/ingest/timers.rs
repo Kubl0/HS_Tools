@@ -64,18 +64,17 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
 fn sweep_timers(app: &AppHandle, conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     let now = now_unix();
     for row in queries::list_active_timers(conn)? {
-        if row.target_at > now {
+        // Already fired and waiting on the user -- never re-notify or
+        // auto-reschedule/deactivate on its behalf (docs/POST_M4_FIXES.md
+        // follow-up: timers now require manual dismissal). `dismiss_timer`
+        // is the only thing that clears `fired_at`.
+        if row.fired_at.is_some() || row.target_at > now {
             continue;
         }
         if row.notify {
             notify(app, "Timer done", &row.label);
         }
-        match row.repeat_secs {
-            Some(repeat) if repeat > 0 => {
-                queries::reschedule_timer(conn, row.id, row.target_at, row.target_at + repeat)?;
-            }
-            _ => queries::deactivate_timer(conn, row.id)?,
-        }
+        queries::mark_timer_fired(conn, row.id, now)?;
     }
     Ok(())
 }

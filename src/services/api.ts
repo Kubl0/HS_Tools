@@ -79,6 +79,7 @@ export const api = {
   createForgeTimer: (recipeId: string, quickForgeLevel: number) =>
     unwrap(commands.createForgeTimer(recipeId, quickForgeLevel)),
   cancelTimer: (id: number) => unwrap(commands.cancelTimer(id)),
+  dismissTimer: (id: number) => unwrap(commands.dismissTimer(id)),
   resolvePlayer: (ign: string) => unwrap(commands.resolvePlayer(ign)),
   listProfiles: (ign: string) => unwrap(commands.listProfiles(ign)),
   getProfile: (ign: string, profileName: string | null) =>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Info, TriangleAlert, X } from "lucide-react";
+import { Bell, CalendarClock, Info, TriangleAlert, X } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -112,6 +112,10 @@ export function TimersPanel() {
     api.cancelTimer(id).then(invalidateTimers);
   }
 
+  function handleDismissTimer(id: number) {
+    api.dismissTimer(id).then(invalidateTimers);
+  }
+
   function handleToggleEvent(id: string, enabled: boolean) {
     api
       .setCalendarEventEnabled(id, enabled)
@@ -179,10 +183,14 @@ export function TimersPanel() {
               {(timers.data ?? []).map((t) => {
                 const recipeId = forgeRecipeId(t);
                 const icon = recipeId ? iconSrc(forgeRecipesById.get(recipeId)?.icon_path ?? null) : null;
+                const fired = t.fired_at != null;
                 return (
                 <li
                   key={t.id}
-                  className="flex items-center gap-2 rounded-sm border border-border/50 px-2 py-1 text-xs"
+                  className={cn(
+                    "flex items-center gap-2 rounded-sm border px-2 py-1 text-xs",
+                    fired ? "border-primary/60 bg-primary/10" : "border-border/50",
+                  )}
                 >
                   <Badge variant="outline" className="font-normal capitalize text-muted-foreground">
                     {t.kind}
@@ -191,22 +199,40 @@ export function TimersPanel() {
                     <img src={icon} alt="" className="size-4 shrink-0 [image-rendering:pixelated]" />
                   ) : null}
                   <span className="min-w-0 flex-1 truncate font-medium">{t.label}</span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {formatRemaining(t.target_at ?? 0, now)}
-                  </span>
+                  {fired ? (
+                    <span className="flex items-center gap-1 font-medium text-primary">
+                      <Bell className="size-3.5" />
+                      Done
+                    </span>
+                  ) : (
+                    <span className="tabular-nums text-muted-foreground">
+                      {formatRemaining(t.target_at ?? 0, now)}
+                    </span>
+                  )}
                   {t.repeat_secs ? (
                     <span className="text-muted-foreground" title="Repeats">
                       ↻
                     </span>
                   ) : null}
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => handleCancelTimer(t.id)}
-                    aria-label="Cancel timer"
-                  >
-                    <X className="size-3.5" />
-                  </Button>
+                  {fired ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => handleDismissTimer(t.id)}
+                    >
+                      Dismiss
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => handleCancelTimer(t.id)}
+                      aria-label="Cancel timer"
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  )}
                 </li>
                 );
               })}

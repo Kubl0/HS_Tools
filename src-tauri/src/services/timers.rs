@@ -40,6 +40,10 @@ pub struct Timer {
     /// opaque to every caller except the panel that created this timer.
     pub meta_json: Option<String>,
     pub data_age_seconds: i32,
+    /// `None` while counting down; set the moment it fires. The panel
+    /// renders a fired timer as "Done" with a Dismiss action instead of a
+    /// countdown -- `dismiss_timer` is the only thing that clears this.
+    pub fired_at: Option<f64>,
 }
 
 fn to_timer(row: queries::TimerRow) -> Timer {
@@ -53,6 +57,7 @@ fn to_timer(row: queries::TimerRow) -> Timer {
         notify: row.notify,
         meta_json: row.meta_json,
         data_age_seconds: 0,
+        fired_at: row.fired_at.map(|t| t as f64),
     }
 }
 
@@ -128,6 +133,31 @@ pub fn create_forge_timer(
 
 pub fn cancel_timer(conn: &Connection, id: i32) -> Result<(), TimerError> {
     queries::deactivate_timer(conn, id as i64)?;
+    Ok(())
+}
+
+/// Acknowledges a fired timer (docs/POST_M4_FIXES.md follow-up: timers need
+/// manual dismissal, they no longer clear themselves). A one-shot timer is
+/// deactivated, same end state as before this existed. A repeating timer is
+/// rearmed instead -- `target_at = now + repeat_secs`, counted from this
+/// acknowledgement rather than the original fire time, so a late dismissal
+/// shifts the schedule forward rather than silently queuing up missed
+/// cycles. A no-op (not an error) if `id` doesn't exist or was already
+/// dismissed/cancelled -- nothing left to acknowledge.
+pub fn dismiss_timer(conn: &Connection, id: i32) -> Result<(), TimerError> {
+    let Some(row) = queries::get_timer(conn, id as i64)? else {
+        return Ok(());
+    };
+    if !row.active {
+        return Ok(());
+    }
+    match row.repeat_secs {
+        Some(repeat) if repeat > 0 => {
+            let now = now_unix();
+            queries::reschedule_timer(conn, id as i64, now, now + repeat)?;
+        }
+        _ => queries::deactivate_timer(conn, id as i64)?,
+    }
     Ok(())
 }
 

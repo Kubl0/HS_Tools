@@ -1,0 +1,13 @@
+-- Manual timer dismissal (post-M4 follow-up).
+--
+-- `fired_at` is NULL while a timer is counting down normally. When the 15s
+-- sweep (`ingest::timers::sweep_timers`) notices `target_at` has passed, it
+-- notifies once and sets `fired_at = now` instead of immediately
+-- deactivating (one-shot) or auto-rescheduling (repeat) -- the row stays
+-- `active = 1` with a past `target_at`, rendered as "Done" until the user
+-- explicitly dismisses it. Dismissing a one-shot timer deactivates it;
+-- dismissing a repeating one clears `fired_at` and reschedules
+-- `target_at = dismiss_time + repeat_secs` (the next cycle starts counting
+-- from acknowledgement, not from the original fire time, so a late dismiss
+-- shifts the schedule rather than queuing up missed cycles).
+ALTER TABLE timers ADD COLUMN fired_at INTEGER;

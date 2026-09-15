@@ -939,12 +939,16 @@ pub struct TimerRow {
     pub target_at: i64,
     pub repeat_secs: Option<i64>,
     pub notify: bool,
-    /// Always `true` here -- `list_active_timers`/`get_timer` only ever
-    /// return rows with `active = 1`. Kept on the row (rather than left out
-    /// of the SELECT) so this struct mirrors the table 1:1.
-    #[allow(dead_code)]
+    /// Always `true` via `list_active_timers` (`WHERE active = 1`); `get_timer`
+    /// has no such filter, so `dismiss_timer` reads this directly to refuse
+    /// reviving an already-cancelled timer.
     pub active: bool,
     pub meta_json: Option<String>,
+    /// `None` while counting down normally; set to the sweep's `now` the
+    /// moment `target_at` is noticed passed, instead of immediately
+    /// deactivating/rescheduling -- the row stays `active = 1` with a past
+    /// `target_at` until `dismiss_timer` clears it (see migration 0014).
+    pub fired_at: Option<i64>,
 }
 
 fn map_timer_row(row: &rusqlite::Row) -> rusqlite::Result<TimerRow> {
@@ -958,11 +962,12 @@ fn map_timer_row(row: &rusqlite::Row) -> rusqlite::Result<TimerRow> {
         notify: row.get::<_, i64>(6)? != 0,
         active: row.get::<_, i64>(7)? != 0,
         meta_json: row.get(8)?,
+        fired_at: row.get(9)?,
     })
 }
 
 const TIMER_COLUMNS: &str =
-    "id, label, kind, started_at, target_at, repeat_secs, notify, active, meta_json";
+    "id, label, kind, started_at, target_at, repeat_secs, notify, active, meta_json, fired_at";
 
 pub fn list_active_timers(conn: &Connection) -> rusqlite::Result<Vec<TimerRow>> {
     let mut stmt = conn.prepare(&format!(
@@ -1007,6 +1012,8 @@ pub fn deactivate_timer(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 
 /// Rearms a repeating timer for its next cycle rather than inserting a new
 /// row -- keeps one stable id across every recurrence of the same timer.
+/// Always clears `fired_at`: every caller (the dismiss flow) is rescheduling
+/// specifically *because* the fired state is being acknowledged.
 pub fn reschedule_timer(
     conn: &Connection,
     id: i64,
@@ -1014,8 +1021,19 @@ pub fn reschedule_timer(
     target_at: i64,
 ) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE timers SET started_at = ?2, target_at = ?3 WHERE id = ?1",
+        "UPDATE timers SET started_at = ?2, target_at = ?3, fired_at = NULL WHERE id = ?1",
         params![id, started_at, target_at],
+    )?;
+    Ok(())
+}
+
+/// Marks a timer as fired-and-awaiting-dismissal (see migration 0014) --
+/// called once by the sweep the moment `target_at` is noticed passed,
+/// instead of immediately deactivating/rescheduling it.
+pub fn mark_timer_fired(conn: &Connection, id: i64, fired_at: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE timers SET fired_at = ?2 WHERE id = ?1",
+        params![id, fired_at],
     )?;
     Ok(())
 }

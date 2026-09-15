@@ -1041,6 +1041,23 @@ here.
     Contest" render unprompted during testing). Did **not** verify the chime is audible on real
     hardware — no way to confirm actual sound output through CDP; only that `AudioContext` runs
     without throwing.
+- **Post-post-M4 follow-up: manual timer dismissal.** A fired timer no longer clears itself —
+  neither a one-shot deactivating nor a repeat auto-rescheduling. Migration
+  `0014_timer_fired_at.sql` adds `timers.fired_at` (`NULL` while counting down); the sweep sets
+  it to the fire moment instead of touching `active`/`target_at`, and never re-notifies or acts
+  on a row again while it's set — only the new `dismiss_timer` command clears it. Dismissing a
+  one-shot timer deactivates it (unchanged end state from before this existed); dismissing a
+  repeating one reschedules `target_at = dismiss_time + repeat_secs` — counted from the
+  acknowledgement, not the original fire time, so a late dismiss shifts the schedule forward
+  rather than queuing up missed cycles (explicit user choice among three options presented,
+  the other two being "fixed schedule regardless of dismiss time" and "only one-shot timers need
+  dismissal at all"). The Timers panel renders a fired row with a gold highlight, a "Done" badge,
+  and a Dismiss button in place of the countdown/Cancel button. `dismiss_timer` on an id that's
+  missing, already dismissed, or already cancelled is a deliberate no-op, not an error — mirrors
+  `cancel_timer`'s existing tolerance. Live-CDP-verified both paths: a one-shot timer stayed
+  showing "Done" through several sweep cycles until Dismiss was clicked (then disappeared), and a
+  repeating timer stayed "Done" (confirmed it did *not* silently re-arm on its own) until
+  Dismiss was clicked, which rearmed it with a fresh countdown.
 
 ### M3.5 — Navigation redesign & visual design pass
 
