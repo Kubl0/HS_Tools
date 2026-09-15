@@ -1190,7 +1190,9 @@ reasoning. Total networth is deferred to M6 and is optional.
       enchantments, reforge, recombobulator, hot potato books, fuming potato books,
       stars / master stars, gemstones, ~~unlocked gemstone slots~~, pet level XP, pet items —
       slot-*unlock* cost specifically was **not** shipped this session (deliberate, confirmed
-      with the user); occupied gems themselves are fully priced. See implementation notes.
+      with the user); occupied gems themselves are fully priced, and the unpriced slot-unlock
+      cost always shows up as an explicit `unpriced[]` entry rather than a silent gap. See
+      implementation notes.
 - [x] Tier 2 modifiers (add incrementally):
       attributes & attribute shards, wither skull scrolls, art of war, art of peace, dyes,
       runes, enrichments, drill parts, Shen's auction price paid, silex, power scrolls
@@ -1228,6 +1230,16 @@ reasoning. Total networth is deferred to M6 and is optional.
      referenced against the player's item instance — not wired for this purpose — and no
      verified per-slot unlock-cost table exists anywhere in this codebase. Occupied gems
      themselves are fully priced (`price_gemstones`, handles both real slot shapes — see below).
+     **The gap itself is always recorded as an `unpriced[]` entry** (`gemstone_slot_unlock_cost`)
+     whenever an item has any `gems` at all — including when every individual gem in the same
+     item *does* successfully price. Caught after the first implementation pass, prompted by the
+     user asking directly whether this trim shows up in `value_item`'s actual return value or
+     only in this doc: the first version didn't emit any trace for it at all, which is exactly
+     the subtler version of the silent-zero bug this section's own rule exists to prevent — the
+     gap was invisible in the one return value a caller (or the AI) would actually look at.
+     Fixed with a regression test (`gemstone_slot_unlock_cost_gap_is_always_visible_in_unpriced`)
+     specifically covering the case where every gem *does* price successfully, since that's the
+     case where the gap would otherwise be most invisible.
   2. `config/reforge_stones.json` is deliberately small: only 4 entries (`hyper`, `jerry`,
      `radioactive`, `suspicious`), each independently confirmed present in real bazaar data this
      session, rather than a confident ~50-entry table recalled from training data. Most reforges

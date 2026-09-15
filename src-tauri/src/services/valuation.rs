@@ -572,11 +572,24 @@ fn gem_type_from_slot_key(key: &str) -> Option<&'static str> {
 /// `"COMBAT_0_gem": "SAPPHIRE"`). Keys ending in `_gem` are the companion
 /// itself, not a slot; a key matching neither shape (e.g. a possible
 /// `unlocked_slots` metadata entry) is skipped, not priced as a gem.
-/// Slot-*unlock* cost is deliberately not attempted — see module doc.
+/// Slot-*unlock* cost is deliberately not attempted — see module doc. That
+/// gap is itself recorded once per item (not per slot, since which specific
+/// slots were purchased vs. free is exactly the undetermined part) as an
+/// `unpriced[]` entry whenever `gems` is present at all, regardless of
+/// whether any individual gem itself resolves a price — a real, known-to-
+/// exist coin cost being skipped must be visible in the return value, not
+/// only in a doc comment, per docs/SPEC.md §9.
 fn price_gemstones(conn: &Connection, item: &nbt::ItemStack, breakdown: &mut Breakdown) {
     let Some(fastnbt::Value::Compound(gems)) = item.extra_attributes.get("gems") else {
         return;
     };
+    breakdown.unpriced.push(UnpricedModifier {
+        name: "gemstone_slot_unlock_cost".to_string(),
+        raw: "not priced this session — needs NEU-REPO base-item slot layout cross-referenced \
+              against this item instance, plus a verified per-slot unlock-cost table, neither \
+              available (see module doc)"
+            .to_string(),
+    });
     for (key, value) in gems {
         if key.ends_with("_gem") {
             continue;
@@ -1052,6 +1065,35 @@ mod tests {
         // (constructed ids land in unpriced[] since no price was seeded) --
         // proves gem-slot parsing runs even when nothing resolves.
         assert!(unpriced_names.iter().any(|n| n.starts_with("gemstone:")));
+        // The slot-*unlock* cost gap (design decision 1, confirmed with the
+        // user) must itself be visible in unpriced[] -- a real, known-to-
+        // exist coin cost being skipped is not the same as "nothing to price
+        // here," and must not disappear silently from the output.
+        assert!(unpriced_names.contains(&"gemstone_slot_unlock_cost"));
+    }
+
+    #[test]
+    fn gemstone_slot_unlock_cost_gap_is_always_visible_in_unpriced() {
+        // Regression guard for exactly the bug docs/SPEC.md §9 exists to
+        // prevent: a real, known-to-exist value component (slot-unlock
+        // cost) being skipped must leave a trace in unpriced[], even when
+        // every individual gem in the same compound *does* resolve a price
+        // -- otherwise the gap is invisible in the very case where it would
+        // matter most (an otherwise-fully-priced item).
+        let mut conn = open_test_db();
+        let item = one_item(ARMOR_BOOTS);
+        set_bazaar_price(&mut conn, "FINE_SAPPHIRE_GEM", 50_000.0);
+
+        let valuation = value_item(&conn, &item);
+
+        assert!(
+            !valuation.modifiers.is_empty(),
+            "gems did price successfully"
+        );
+        assert!(valuation
+            .unpriced
+            .iter()
+            .any(|u| u.name == "gemstone_slot_unlock_cost"));
     }
 
     #[test]
