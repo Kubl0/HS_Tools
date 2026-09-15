@@ -144,21 +144,23 @@ pub(crate) fn decode_item_bytes(b64: &str) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-fn decode_raw_item(item: RawNbtItem) -> ItemStack {
-    let count = item.count.max(1) as i32;
-    let extra = item.tag.as_ref().and_then(|t| t.extra_attributes.clone());
-
-    let skyblock_id = extra
-        .as_ref()
-        .and_then(|m| m.get("id"))
-        .and_then(|v| match v {
-            fastnbt::Value::String(s) => Some(s.clone()),
-            _ => None,
-        });
+/// Pulls `ExtraAttributes.id` (the real SkyBlock item id) and
+/// `ExtraAttributes.enchantments` (name -> level) out of an already-decoded
+/// `ExtraAttributes` map. Extracted out of `decode_raw_item` so a second
+/// call site — reconstructing an `ItemStack` from an `ExtraAttributes` map
+/// that was *stored* separately (e.g. `services::valuation`'s
+/// `item_stack_from_stored_identity`, M4d) rather than freshly decoded from
+/// `item_bytes` — doesn't duplicate this parsing.
+pub(crate) fn identity_from_extra_attributes(
+    extra: &HashMap<String, fastnbt::Value>,
+) -> (Option<String>, HashMap<String, i32>) {
+    let skyblock_id = extra.get("id").and_then(|v| match v {
+        fastnbt::Value::String(s) => Some(s.clone()),
+        _ => None,
+    });
 
     let skyblock_enchantments = extra
-        .as_ref()
-        .and_then(|m| m.get("enchantments"))
+        .get("enchantments")
         .and_then(|v| match v {
             fastnbt::Value::Compound(c) => Some(
                 c.iter()
@@ -173,6 +175,18 @@ fn decode_raw_item(item: RawNbtItem) -> ItemStack {
             _ => None,
         })
         .unwrap_or_default();
+
+    (skyblock_id, skyblock_enchantments)
+}
+
+fn decode_raw_item(item: RawNbtItem) -> ItemStack {
+    let count = item.count.max(1) as i32;
+    let extra = item.tag.as_ref().and_then(|t| t.extra_attributes.clone());
+
+    let (skyblock_id, skyblock_enchantments) = match extra.as_ref() {
+        Some(extra) => identity_from_extra_attributes(extra),
+        None => (None, HashMap::new()),
+    };
 
     let vanilla_enchants = item
         .tag

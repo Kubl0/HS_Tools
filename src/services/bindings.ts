@@ -49,6 +49,33 @@ export const commands = {
 } | null, string>(__TAURI_INVOKE("get_lowest_bin", { itemId })),
 	getSaleHistory: (itemId: string, days: number) => typedError<Sale[], string>(__TAURI_INVOKE("get_sale_history", { itemId, days })),
 	getAuctionStats: (itemId: string, days: number) => typedError<AuctionStats, string>(__TAURI_INVOKE("get_auction_stats", { itemId, days })),
+	searchActiveBins: (query: string, limit: number) => typedError<ActiveBinRef[], string>(__TAURI_INVOKE("search_active_bins", { query, limit })),
+	valueItemBytes: (itemBytes: string) => typedError<{
+	/**
+	 *  `item.item_name`, falling back to `item.skyblock_id` — added in M4d
+	 *  so a valuation stays identifiable after `value_inventory` sorts a
+	 *  batch of them by `total` (which otherwise breaks any attempt to zip
+	 *  results back up with their source items by index).
+	 */
+	item_label: string | null,
+	/**
+	 *  `None` when the item has no `skyblock_id` at all, or its market
+	 *  price couldn't be resolved — either way, also recorded in
+	 *  `unpriced` as `"base"`, never silently treated as a `0.0` base.
+	 */
+	base: number | null,
+	modifiers: ValuationModifier[],
+	unpriced: UnpricedModifier[],
+	/**
+	 *  `base.unwrap_or(0.0) + sum(modifiers.contribution)` — legible as
+	 *  "known-incomplete" by cross-checking `unpriced`, never presented as
+	 *  a full number when it isn't one.
+	 */
+	total: number | null,
+	data_age_seconds: number,
+} | null, string>(__TAURI_INVOKE("value_item_bytes", { itemBytes })),
+	valueItemById: (itemId: string) => typedError<ItemValuation, string>(__TAURI_INVOKE("value_item_by_id", { itemId })),
+	valueActiveBin: (listing: ActiveBinRef) => typedError<ItemValuation, string>(__TAURI_INVOKE("value_active_bin", { listing })),
 	getRecipeTree: (itemId: string, depth: number) => typedError<{
 	item_id: string,
 	name: string,
@@ -200,6 +227,13 @@ export const commands = {
 	hotm: HotmSummary | null,
 	data_age_seconds: number,
 } | null, string>(__TAURI_INVOKE("get_profile", { ign, profileName })),
+	getInventoryValue: (ign: string, profileName: string | null) => typedError<{
+	profile_id: string,
+	cute_name: string | null,
+	ign: string,
+	valuations: ItemValuation[],
+	data_age_seconds: number,
+} | null, string>(__TAURI_INVOKE("get_inventory_value", { ign, profileName })),
 	listTrackedPlayers: () => typedError<TrackedPlayer[], string>(__TAURI_INVOKE("list_tracked_players")),
 	trackPlayer: (ign: string) => typedError<{
 	uuid: string,
@@ -211,6 +245,28 @@ export const commands = {
 };
 
 /* Types */
+/**
+ *  One real, currently-active BIN listing — enough to reconstruct a partial
+ *  `nbt::ItemStack` via `services::valuation::item_stack_from_stored_identity`
+ *  (M4d), so the Item Inspector can select a real listing to value instead
+ *  of only pasting raw bytes.
+ */
+export type ActiveBinRef = {
+	uuid: string,
+	item_id: string,
+	item_name: string,
+	price: number | null,
+	count: number,
+	ends_at: number | null,
+	/**
+	 *  Raw `ExtraAttributes` JSON, carried through so selecting a listing
+	 *  can call `services::valuation::item_stack_from_stored_identity`
+	 *  directly — without it, a selection would need a second DB round
+	 *  trip by `uuid` to fetch the same data this search already read.
+	 */
+	attributes_json: string | null,
+};
+
 export type AuctionStats = {
 	item_id: string,
 	count: number,
@@ -419,6 +475,22 @@ export type HotmSummary = {
 	nodes: { [key in string]: number },
 };
 
+/**
+ *  M4d — a profile's items, valued. `data_age_seconds` reflects the
+ *  *profile fetch*'s own staleness (same meaning as `ProfileSummary`'s
+ *  field, from the same `fetched_at`) — a different concept from each
+ *  individual `ItemValuation.data_age_seconds`, which reflects *price*
+ *  staleness for that one item. Both are real and both matter; neither
+ *  substitutes for the other.
+ */
+export type InventoryValueSummary = {
+	profile_id: string,
+	cute_name: string | null,
+	ign: string,
+	valuations: ItemValuation[],
+	data_age_seconds: number,
+};
+
 export type ItemSummary = {
 	item_id: string,
 	name: string,
@@ -431,6 +503,31 @@ export type ItemSummary = {
 	 *  URL via Tauri's `convertFileSrc`.
 	 */
 	icon_path: string | null,
+};
+
+export type ItemValuation = {
+	/**
+	 *  `item.item_name`, falling back to `item.skyblock_id` — added in M4d
+	 *  so a valuation stays identifiable after `value_inventory` sorts a
+	 *  batch of them by `total` (which otherwise breaks any attempt to zip
+	 *  results back up with their source items by index).
+	 */
+	item_label: string | null,
+	/**
+	 *  `None` when the item has no `skyblock_id` at all, or its market
+	 *  price couldn't be resolved — either way, also recorded in
+	 *  `unpriced` as `"base"`, never silently treated as a `0.0` base.
+	 */
+	base: number | null,
+	modifiers: ValuationModifier[],
+	unpriced: UnpricedModifier[],
+	/**
+	 *  `base.unwrap_or(0.0) + sum(modifiers.contribution)` — legible as
+	 *  "known-incomplete" by cross-checking `unpriced`, never presented as
+	 *  a full number when it isn't one.
+	 */
+	total: number | null,
+	data_age_seconds: number,
 };
 
 export type PlayerRef = {
@@ -710,6 +807,32 @@ export type TrackedPlayer = {
 	ign: string,
 	/**  Unix seconds, `f64` per project IPC convention for timestamps. */
 	added_at: number | null,
+};
+
+export type UnpricedModifier = {
+	name: string,
+	/**
+	 *  The modifier's own identifying data (a raw tag value, a constructed
+	 *  market id that didn't resolve, a reforge name not in the config
+	 *  table) — enough to inspect or debug later. Never dropped.
+	 */
+	raw: string,
+};
+
+export type ValuationModifier = {
+	name: string,
+	unit_price: number | null,
+	quantity: number | null,
+	credit_pct: number | null,
+	contribution: number | null,
+	source: CostSource,
+	/**
+	 *  Set when this modifier's price came from a config table this
+	 *  module's own doc comment already flags as provisional (currently:
+	 *  reforge stones, pet items) — surfaced on the value itself rather
+	 *  than left implicit, per CLAUDE.md's data-safety rule.
+	 */
+	provisional: boolean,
 };
 
 export type WikiArticle = {

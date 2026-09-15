@@ -131,6 +131,11 @@ pub(crate) struct UnpricedModifier {
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub(crate) struct ItemValuation {
+    /// `item.item_name`, falling back to `item.skyblock_id` — added in M4d
+    /// so a valuation stays identifiable after `value_inventory` sorts a
+    /// batch of them by `total` (which otherwise breaks any attempt to zip
+    /// results back up with their source items by index).
+    pub item_label: Option<String>,
     /// `None` when the item has no `skyblock_id` at all, or its market
     /// price couldn't be resolved — either way, also recorded in
     /// `unpriced` as `"base"`, never silently treated as a `0.0` base.
@@ -144,12 +149,16 @@ pub(crate) struct ItemValuation {
     pub data_age_seconds: i32,
 }
 
+#[allow(dead_code)]
+// consumed by M5's AI chat tool layer (docs/SPEC.md §5) -- not part of 4d's UI scope, no command wraps compare_upgrade this session
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub(crate) struct StatDelta {
     pub label: String,
     pub delta: f64,
 }
 
+#[allow(dead_code)]
+// consumed by M5's AI chat tool layer (docs/SPEC.md §5) -- not part of 4d's UI scope, no command wraps compare_upgrade this session
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub(crate) struct UpgradeVerdict {
     pub cost_delta: f64,
@@ -205,10 +214,13 @@ pub(crate) fn current_price_epoch(conn: &Connection) -> i64 {
 
 // --- value_item: cache-or-compute ----------------------------------------
 
-#[allow(dead_code)] // consumed by commands.rs / ingest::profile wiring, M4d — not wired up yet by design (Scope guard)
 pub(crate) fn value_item(conn: &Connection, item: &nbt::ItemStack) -> ItemValuation {
     let hash = item_hash(item);
     let epoch = current_price_epoch(conn);
+    // A pure function of `item` alone, not of the price computation --
+    // recomputed on every call (cache hit or not) rather than stored in
+    // `item_valuations`, which is keyed for price data, not item identity.
+    let item_label = item.item_name.clone().or_else(|| item.skyblock_id.clone());
 
     if let Ok(Some(row)) = queries::get_item_valuation(conn, &hash, epoch) {
         if let (Ok(modifiers), Ok(unpriced)) = (
@@ -216,6 +228,7 @@ pub(crate) fn value_item(conn: &Connection, item: &nbt::ItemStack) -> ItemValuat
             serde_json::from_str::<Vec<UnpricedModifier>>(&row.unpriced_json),
         ) {
             return ItemValuation {
+                item_label,
                 base: row.base,
                 modifiers,
                 unpriced,
@@ -242,6 +255,145 @@ pub(crate) fn value_item(conn: &Connection, item: &nbt::ItemStack) -> ItemValuat
         now_unix(),
     );
     valuation
+}
+
+// --- reconstructing an ItemStack from our own stored data (M4d) -----------
+//
+// Not a decode of real `item_bytes` — `nbt.rs` owns that. This is "given
+// what `ingest::hypixel`'s identity-only extraction already saved from a
+// real auction (`item_id`/`count`/`item_name`/`tier`/`attributes_json`,
+// itself the same `ExtraAttributes` map `nbt.rs`'s decode would have
+// produced), rebuild enough of an `ItemStack` to run through `value_item`."
+// `lore` and `vanilla_enchants` aren't stored anywhere for these rows, so
+// they're empty on the result — real, if partial: every real modifier in
+// `ExtraAttributes` (enchants, reforge, gems, ...) still prices correctly,
+// only lore-dependent features (`compare_upgrade`'s stat delta) can't work
+// from this path.
+
+/// Converts a generic `serde_json::Value` into `fastnbt::Value` by hand —
+/// see `item_stack_from_stored_identity`'s doc comment for why this can't
+/// just be a direct `serde_json::from_str::<fastnbt::Value>`. NBT tag width
+/// (Byte/Short/Int/Long) can't be recovered once a value has passed through
+/// JSON — every integer fitting `i32` becomes `Value::Int`, larger ones
+/// `Value::Long`; every downstream reader in this codebase (`value_as_i64`,
+/// the enchantments match arms) already accepts either, so this loses
+/// nothing that matters. `Null` has no real NBT equivalent and shouldn't
+/// occur in practice (this data always originated from a real NBT decode);
+/// mapped to an empty compound rather than panicking, per CLAUDE.md "Data
+/// safety".
+fn json_value_to_fastnbt(v: serde_json::Value) -> fastnbt::Value {
+    match v {
+        serde_json::Value::Null => fastnbt::Value::Compound(HashMap::new()),
+        serde_json::Value::Bool(b) => fastnbt::Value::Byte(b as i8),
+        serde_json::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                match i32::try_from(i) {
+                    Ok(i32_val) => fastnbt::Value::Int(i32_val),
+                    Err(_) => fastnbt::Value::Long(i),
+                }
+            } else {
+                fastnbt::Value::Double(n.as_f64().unwrap_or(0.0))
+            }
+        }
+        serde_json::Value::String(s) => fastnbt::Value::String(s),
+        serde_json::Value::Array(arr) => {
+            fastnbt::Value::List(arr.into_iter().map(json_value_to_fastnbt).collect())
+        }
+        serde_json::Value::Object(map) => fastnbt::Value::Compound(
+            map.into_iter()
+                .map(|(k, v)| (k, json_value_to_fastnbt(v)))
+                .collect(),
+        ),
+    }
+}
+
+/// `count`/`item_id` mirror `ingest::hypixel::ItemIdentity`'s own
+/// `Option` shape — `None` only on an identity-decode failure that already
+/// happened upstream (see that module's doc comment), not a fresh failure
+/// here.
+pub(crate) fn item_stack_from_stored_identity(
+    item_id: Option<String>,
+    count: Option<i32>,
+    item_name: Option<String>,
+    tier: Option<String>,
+    attributes_json: Option<String>,
+) -> nbt::ItemStack {
+    // Deliberately *not* `serde_json::from_str::<HashMap<String,
+    // fastnbt::Value>>` directly -- verified against both crates' real
+    // source that `fastnbt::Value`'s `Deserialize` impl has no `visit_u64`
+    // override, and serde's own default `visit_u64` unconditionally errors.
+    // serde_json calls `visit_u64` for every plain non-negative JSON number
+    // (its `PosInt` number representation), so that direct deserialize
+    // would silently fail (via `.ok()`) on almost every real
+    // `ExtraAttributes` value — `hot_potato_count`, `rarity_upgrades`,
+    // enchant levels are all small positive integers. Deserializing into
+    // `serde_json::Value` first (which has no such gap) and converting by
+    // hand avoids the whole problem.
+    let extra_attributes: HashMap<String, fastnbt::Value> = attributes_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<HashMap<String, serde_json::Value>>(json).ok())
+        .map(|m| {
+            m.into_iter()
+                .map(|(k, v)| (k, json_value_to_fastnbt(v)))
+                .collect()
+        })
+        .unwrap_or_default();
+    // The stored `item_id` *is* `ExtraAttributes.id`, already extracted by
+    // `ingest::hypixel::extract_item_identity` — reuse it directly rather
+    // than re-deriving it from `extra_attributes` a second time.
+    let (_, skyblock_enchantments) = nbt::identity_from_extra_attributes(&extra_attributes);
+
+    nbt::ItemStack {
+        id: None,
+        skyblock_id: item_id,
+        count: count.unwrap_or(1).max(1),
+        item_name,
+        lore: Vec::new(),
+        tier,
+        vanilla_enchants: Vec::new(),
+        skyblock_enchantments,
+        extra_attributes,
+    }
+}
+
+/// A "clean" base item — just a `skyblock_id`, no modifiers. What `value
+/// <item>`'s palette flow shows: this item's own market price with an empty
+/// `modifiers[]`, not a specific real instance of it.
+pub(crate) fn value_item_by_id(conn: &Connection, item_id: &str) -> ItemValuation {
+    let item = nbt::ItemStack {
+        skyblock_id: Some(item_id.to_string()),
+        ..Default::default()
+    };
+    value_item(conn, &item)
+}
+
+/// The Item Inspector's "paste" path (M4d): decodes a raw base64
+/// `item_bytes` blob via `nbt::decode_item_list` (the real decode, full
+/// `lore`/`vanilla_enchants` included — unlike the stored-identity
+/// reconstruction below) and values the first item found. `None` when the
+/// blob doesn't decode to any item at all (bad input, not a pricing
+/// failure — that still goes through `unpriced[]` inside `value_item`).
+pub(crate) fn value_item_bytes(conn: &Connection, item_bytes_b64: &str) -> Option<ItemValuation> {
+    let item = nbt::decode_item_list(item_bytes_b64).into_iter().next()?;
+    Some(value_item(conn, &item))
+}
+
+/// The Item Inspector's "select from a real live listing" path (M4d):
+/// reconstructs a partial `ItemStack` from a `services::auctions::ActiveBinRef`
+/// the caller already has (from `search_active_bins`) and values it — no
+/// second DB lookup, the search result already carries everything needed.
+pub(crate) fn value_active_bin(
+    conn: &Connection,
+    listing: &crate::services::auctions::ActiveBinRef,
+) -> ItemValuation {
+    let item = item_stack_from_stored_identity(
+        Some(listing.item_id.clone()),
+        Some(listing.count),
+        Some(listing.item_name.clone()),
+        None,
+        listing.attributes_json.clone(),
+    );
+    value_item(conn, &item)
 }
 
 struct Breakdown {
@@ -294,6 +446,7 @@ fn compute_valuation(conn: &Connection, item: &nbt::ItemStack) -> ItemValuation 
     let data_age_seconds = breakdown.ages.into_iter().max().unwrap_or(0);
 
     ItemValuation {
+        item_label: item.item_name.clone().or_else(|| item.skyblock_id.clone()),
         base,
         modifiers: breakdown.modifiers,
         unpriced: breakdown.unpriced,
@@ -564,6 +717,18 @@ fn gem_type_from_slot_key(key: &str) -> Option<&'static str> {
         .copied()
 }
 
+/// A gem slot's quality, in either real shape (see `price_gemstones`'s call
+/// site for how these were confirmed): a plain string directly, or a
+/// `quality` field nested inside a compound that also carries the
+/// socketed gem's own metadata (uuid, etc.).
+fn gem_quality(value: &fastnbt::Value) -> Option<&str> {
+    match value {
+        fastnbt::Value::String(s) => Some(s.as_str()),
+        fastnbt::Value::Compound(c) => c.get("quality").and_then(value_as_str),
+        _ => None,
+    }
+}
+
 /// `ExtraAttributes.gems` mixes two real slot shapes in the same compound
 /// (confirmed via 4b's own real `armor_boots.b64` fixture, which has
 /// both): a *fixed-type* slot where the key names the gem type directly
@@ -594,7 +759,15 @@ fn price_gemstones(conn: &Connection, item: &nbt::ItemStack, breakdown: &mut Bre
         if key.ends_with("_gem") {
             continue;
         }
-        let Some(quality) = value_as_str(value) else {
+        // Real data (found via live CDP verification against this
+        // machine's actual active_bins, not a fixture) shows two real
+        // slot-quality shapes: a plain string (`"SAPPHIRE_0": "FINE"`) and
+        // a nested object carrying a `quality` field alongside slot
+        // metadata like a socketed gem's own uuid (`"SAPPHIRE_0": {"uuid":
+        // ..., "quality": "PERFECT"}`). A key matching neither (e.g. the
+        // real `unlocked_slots` metadata array seen in the same compound)
+        // is correctly not a gem slot at all and stays skipped.
+        let Some(quality) = gem_quality(value) else {
             continue;
         };
         let gem_type = gems
@@ -896,6 +1069,7 @@ fn price_power_scroll(conn: &Connection, item: &nbt::ItemStack, breakdown: &mut 
 /// rule already governs elsewhere). A label present on only one side is
 /// treated as `0.0` for that side **for this diff only** — not presented as
 /// that item's own stat value.
+#[allow(dead_code)] // consumed by compare_upgrade -- see that function's own dead_code note
 fn parse_lore_stats(lore: &[String]) -> HashMap<String, f64> {
     let mut stats = HashMap::new();
     for line in lore {
@@ -931,7 +1105,7 @@ fn parse_lore_stats(lore: &[String]) -> HashMap<String, f64> {
     stats
 }
 
-#[allow(dead_code)] // consumed by commands.rs, M4d — not wired up yet by design (Scope guard)
+#[allow(dead_code)] // consumed by M5's AI chat tool layer (docs/SPEC.md §5) -- not part of 4d's UI scope, no command wraps this this session
 pub(crate) fn compare_upgrade(
     conn: &Connection,
     from: &nbt::ItemStack,
@@ -961,7 +1135,6 @@ pub(crate) fn compare_upgrade(
     }
 }
 
-#[allow(dead_code)] // consumed by commands.rs / ingest::profile wiring, M4d — not wired up yet by design (Scope guard)
 pub(crate) fn value_inventory(conn: &Connection, items: &[nbt::ItemStack]) -> Vec<ItemValuation> {
     let mut valuations: Vec<ItemValuation> =
         items.iter().map(|item| value_item(conn, item)).collect();
@@ -1039,6 +1212,75 @@ mod tests {
             .expect("ultimate_wisdom_5 enchant modifier present");
         assert_eq!(enchant.unit_price, 2_000_000.0);
         assert_eq!(enchant.credit_pct, 0.85);
+
+        // armor_boots.b64's real display Name is set (unlike a stored-
+        // identity reconstruction, which never has one -- see
+        // item_stack_from_stored_identity_reconstructs_a_priceable_item
+        // below for that branch), so item_label should just be it.
+        assert_eq!(
+            valuation.item_label.as_deref(),
+            Some("Necrotic Storm's Boots \u{2726}\u{2726}\u{2726}\u{2726}\u{2726}")
+        );
+    }
+
+    /// Regression guard for a real bug caught while writing this test:
+    /// `fastnbt::Value`'s `Deserialize` impl has no `visit_u64` override,
+    /// and serde_json calls `visit_u64` for every plain non-negative JSON
+    /// number -- so a naive `serde_json::from_str::<HashMap<String,
+    /// fastnbt::Value>>` on a real `attributes_json` string (which is full
+    /// of small positive integers: hot_potato_count, rarity_upgrades,
+    /// enchant levels) silently fails and `.unwrap_or_default()` produces
+    /// an empty map, losing every modifier. This exercises the actual fix
+    /// (`json_value_to_fastnbt`) against exactly that shape.
+    #[test]
+    fn item_stack_from_stored_identity_reconstructs_a_priceable_item() {
+        let mut conn = open_test_db();
+        set_bazaar_price(&mut conn, "ENCHANTMENT_SHARPNESS_5", 1_000_000.0);
+        set_bazaar_price(&mut conn, "RECOMBOBULATOR_3000", 8_000_000.0);
+
+        // Plain positive JSON integers throughout, on purpose -- the exact
+        // shape that silently failed before the fix.
+        let attributes_json = r#"{
+            "id": "ASPECT_OF_THE_VOID",
+            "rarity_upgrades": 1,
+            "hot_potato_count": 10,
+            "enchantments": { "sharpness": 5 }
+        }"#
+        .to_string();
+
+        let item = item_stack_from_stored_identity(
+            Some("ASPECT_OF_THE_VOID".to_string()),
+            Some(1),
+            None,
+            None,
+            Some(attributes_json),
+        );
+
+        assert_eq!(
+            item.skyblock_enchantments.get("sharpness").copied(),
+            Some(5)
+        );
+
+        let valuation = value_item(&conn, &item);
+        // No item_name stored for this path -- item_label must fall back to
+        // skyblock_id, the branch armor_boots' own test above doesn't cover.
+        assert_eq!(valuation.item_label.as_deref(), Some("ASPECT_OF_THE_VOID"));
+        assert!(
+            valuation
+                .modifiers
+                .iter()
+                .any(|m| m.name == "enchantment:sharpness_5"),
+            "enchantment should have priced -- modifiers: {:?}",
+            valuation.modifiers
+        );
+        assert!(
+            valuation
+                .modifiers
+                .iter()
+                .any(|m| m.name == "recombobulator"),
+            "rarity_upgrades should have round-tripped and priced -- modifiers: {:?}",
+            valuation.modifiers
+        );
     }
 
     #[test]
@@ -1121,6 +1363,51 @@ mod tests {
             gem_names.contains(&"gemstone:COMBAT_0"),
             "universal slot (type from companion _gem key) should be priced: {gem_names:?}"
         );
+    }
+
+    /// Regression guard for a real bug caught via live CDP verification
+    /// against this machine's actual, currently-live `active_bins` (not a
+    /// fixture): a real, heavily-modified Hyperion listing had gem slot
+    /// values shaped as `{"uuid": ..., "quality": "PERFECT"}` rather than a
+    /// plain quality string — `price_gemstones` silently skipped these
+    /// (not even to `unpriced[]`) before `gem_quality` was added to handle
+    /// both real shapes.
+    #[test]
+    fn gemstone_nested_quality_object_shape_is_priced() {
+        let mut conn = open_test_db();
+        set_bazaar_price(&mut conn, "PERFECT_SAPPHIRE_GEM", 200_000.0);
+
+        let mut quality_obj = HashMap::new();
+        quality_obj.insert(
+            "uuid".to_string(),
+            fastnbt::Value::String("16ba9a30-e38b-4e9d-bdcd-5f76efa9d860".to_string()),
+        );
+        quality_obj.insert(
+            "quality".to_string(),
+            fastnbt::Value::String("PERFECT".to_string()),
+        );
+        let mut gems = HashMap::new();
+        gems.insert(
+            "SAPPHIRE_0".to_string(),
+            fastnbt::Value::Compound(quality_obj),
+        );
+        // A real, genuinely-unrelated metadata key in the same compound
+        // (confirmed present alongside the nested-quality shape in the
+        // same real listing) -- must stay skipped, not mis-priced.
+        gems.insert(
+            "unlocked_slots".to_string(),
+            fastnbt::Value::List(vec![fastnbt::Value::String("SAPPHIRE_0".to_string())]),
+        );
+
+        let item = item_with_extra(vec![("gems", fastnbt::Value::Compound(gems))]);
+        let valuation = value_item(&conn, &item);
+
+        let modifier = valuation
+            .modifiers
+            .iter()
+            .find(|m| m.name == "gemstone:SAPPHIRE_0")
+            .expect("nested-quality-object gem slot should have priced");
+        assert_eq!(modifier.unit_price, 200_000.0);
     }
 
     #[test]

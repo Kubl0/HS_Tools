@@ -1,3 +1,5 @@
+use fuzzy_matcher::skim::SkimMatcherV2;
+use fuzzy_matcher::FuzzyMatcher;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -125,4 +127,147 @@ pub fn get_auction_stats(
         p75: percentile(0.75),
         data_age_seconds: latest_ts.map(|ts| (now - ts).max(0) as i32).unwrap_or(0),
     })
+}
+
+/// One real, currently-active BIN listing — enough to reconstruct a partial
+/// `nbt::ItemStack` via `services::valuation::item_stack_from_stored_identity`
+/// (M4d), so the Item Inspector can select a real listing to value instead
+/// of only pasting raw bytes.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+pub struct ActiveBinRef {
+    pub uuid: String,
+    pub item_id: String,
+    pub item_name: String,
+    pub price: f64,
+    pub count: i32,
+    pub ends_at: f64,
+    /// Raw `ExtraAttributes` JSON, carried through so selecting a listing
+    /// can call `services::valuation::item_stack_from_stored_identity`
+    /// directly — without it, a selection would need a second DB round
+    /// trip by `uuid` to fetch the same data this search already read.
+    pub attributes_json: Option<String>,
+}
+
+/// Fuzzy-matches currently-active BIN listings by item name — same fetch-
+/// all-then-match-in-memory shape as `craft::search_recipe_items`/
+/// `bazaar::search_bazaar`. Rows with no `item_id`/`item_name` (an identity-
+/// decode failure upstream, see `ingest::hypixel::ItemIdentity`) are
+/// excluded — nothing to search or reconstruct an `ItemStack` from. Sorted
+/// by `price` ascending (cheapest first, the natural order for "pick one to
+/// inspect"), not by fuzzy-match score.
+pub fn search_active_bins(
+    conn: &Connection,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<ActiveBinRef>, AuctionsError> {
+    let rows = queries::all_active_bins(conn)?;
+
+    let candidates: Vec<ActiveBinRef> = rows
+        .into_iter()
+        .filter_map(|row| {
+            Some(ActiveBinRef {
+                uuid: row.uuid,
+                item_id: row.item_id?,
+                item_name: row.item_name?,
+                price: row.price,
+                count: row.count.unwrap_or(1),
+                ends_at: row.ends_at as f64,
+                attributes_json: row.attributes_json,
+            })
+        })
+        .collect();
+
+    let mut matched: Vec<ActiveBinRef> = if query.trim().is_empty() {
+        candidates
+    } else {
+        let matcher = SkimMatcherV2::default();
+        candidates
+            .into_iter()
+            .filter(|c| matcher.fuzzy_match(&c.item_name, query).is_some())
+            .collect()
+    };
+
+    matched.sort_by(|a, b| {
+        a.price
+            .partial_cmp(&b.price)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    matched.truncate(limit);
+    Ok(matched)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::open_test_db;
+
+    fn bin_row(
+        uuid: &str,
+        item_id: Option<&str>,
+        item_name: Option<&str>,
+        price: f64,
+    ) -> queries::ActiveBinRow {
+        queries::ActiveBinRow {
+            uuid: uuid.to_string(),
+            item_id: item_id.map(str::to_string),
+            price,
+            count: Some(1),
+            ends_at: 0,
+            item_name: item_name.map(str::to_string),
+            attributes_json: None,
+        }
+    }
+
+    #[test]
+    fn search_active_bins_fuzzy_matches_sorts_by_price_and_excludes_decode_failures() {
+        let mut conn = open_test_db();
+        queries::replace_active_bins(
+            &mut conn,
+            &[
+                bin_row("a", Some("HYPERION"), Some("Hyperion"), 500_000_000.0),
+                bin_row("b", Some("HYPERION"), Some("Hyperion"), 400_000_000.0),
+                bin_row(
+                    "c",
+                    Some("ASPECT_OF_THE_VOID"),
+                    Some("Aspect of the Void"),
+                    50_000_000.0,
+                ),
+                // Identity-decode failure upstream -- no item_id/item_name.
+                bin_row("d", None, None, 1.0),
+            ],
+            0,
+        )
+        .unwrap();
+
+        let results = search_active_bins(&conn, "hyperion", 10).unwrap();
+
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].uuid, "b"); // cheaper Hyperion listing first
+        assert_eq!(results[1].uuid, "a");
+        assert!(results.iter().all(|r| r.item_id == "HYPERION"));
+    }
+
+    #[test]
+    fn search_active_bins_empty_query_returns_cheapest_overall() {
+        let mut conn = open_test_db();
+        queries::replace_active_bins(
+            &mut conn,
+            &[
+                bin_row("a", Some("HYPERION"), Some("Hyperion"), 500_000_000.0),
+                bin_row(
+                    "c",
+                    Some("ASPECT_OF_THE_VOID"),
+                    Some("Aspect of the Void"),
+                    50_000_000.0,
+                ),
+            ],
+            0,
+        )
+        .unwrap();
+
+        let results = search_active_bins(&conn, "", 10).unwrap();
+
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].uuid, "c");
+    }
 }

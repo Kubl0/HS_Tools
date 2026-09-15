@@ -59,6 +59,8 @@ use thiserror::Error;
 use crate::db::{now_unix, queries, Db};
 use crate::ingest::mojang::{self as ingest_mojang, MojangError};
 use crate::ingest::profile as ingest_profile;
+use crate::nbt;
+use crate::services::valuation;
 use crate::settings;
 
 /// Soft staleness window for a resolved IGN->UUID mapping. Usernames change
@@ -212,6 +214,21 @@ pub struct ProfileSummary {
     /// `None` means the player has the Collections API setting disabled.
     pub collections: Option<CollectionsSummary>,
     pub hotm: Option<HotmSummary>,
+    pub data_age_seconds: i32,
+}
+
+/// M4d — a profile's items, valued. `data_age_seconds` reflects the
+/// *profile fetch*'s own staleness (same meaning as `ProfileSummary`'s
+/// field, from the same `fetched_at`) — a different concept from each
+/// individual `ItemValuation.data_age_seconds`, which reflects *price*
+/// staleness for that one item. Both are real and both matter; neither
+/// substitutes for the other.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct InventoryValueSummary {
+    pub profile_id: String,
+    pub cute_name: Option<String>,
+    pub ign: String,
+    pub valuations: Vec<valuation::ItemValuation>,
     pub data_age_seconds: i32,
 }
 
@@ -405,6 +422,55 @@ pub async fn get_profile(
         dungeons: extract_dungeons(&member),
         collections: extract_collections(&member),
         hotm: extract_hotm(&member),
+        data_age_seconds: (now - fetched_at).max(0) as i32,
+    }))
+}
+
+/// Same shape as `get_profile` (resolve -> ensure cached -> pick row), a
+/// second, independent implementation of that preamble rather than a
+/// shared helper — one other caller doesn't earn the abstraction yet
+/// (CLAUDE.md: no premature abstraction); revisit if a third caller needs
+/// it. `Ok(None)` for the same reasons `get_profile` returns it.
+pub async fn get_inventory_value(
+    db: &Db,
+    ign: &str,
+    profile_name: Option<&str>,
+) -> Result<Option<InventoryValueSummary>, ProfileServiceError> {
+    let Some(player) = resolve_player(db, ign).await? else {
+        return Ok(None);
+    };
+    let fetched_at = ensure_profiles_cached(db, &player).await?;
+
+    let rows = {
+        let conn = db.0.lock().map_err(|_| ProfileServiceError::Poisoned)?;
+        queries::get_profiles_for_player(&conn, &player.uuid)?
+    };
+    if rows.is_empty() {
+        return Ok(None);
+    }
+
+    let row = match profile_name {
+        Some(name) => rows.iter().find(|r| r.cute_name.as_deref() == Some(name)),
+        None => rows.iter().find(|r| r.selected).or_else(|| rows.first()),
+    };
+    let Some(row) = row else {
+        return Ok(None);
+    };
+
+    let member: Value = serde_json::from_str(&row.data_json).unwrap_or(Value::Null);
+    let now = now_unix();
+    let items = extract_inventory_items(&member);
+
+    let valuations = {
+        let conn = db.0.lock().map_err(|_| ProfileServiceError::Poisoned)?;
+        valuation::value_inventory(&conn, &items)
+    };
+
+    Ok(Some(InventoryValueSummary {
+        profile_id: row.profile_id.clone(),
+        cute_name: row.cute_name.clone(),
+        ign: player.ign.clone(),
+        valuations,
         data_age_seconds: (now - fetched_at).max(0) as i32,
     }))
 }
@@ -615,6 +681,43 @@ fn extract_hotm(member: &Value) -> Option<HotmSummary> {
     })
 }
 
+/// The 6 list-shape inventory containers (docs/SPEC.md §8 M4d — the map-
+/// shape ones, `backpack_contents`/`storage`, are an explicitly deferred
+/// gap, not attempted here). **Field paths are an unverified guess**, same
+/// posture as every other extractor in this module (see the module doc
+/// comment): `inv_contents`/`inv_armor`/`ender_chest_contents`/
+/// `wardrobe_contents`/`personal_vault_contents` nested under a top-level
+/// `inventory` wrapper, but `talisman_bag` under a *separate* `bag_contents`
+/// wrapper — both per the modern (post-restructure) Hypixel member schema,
+/// not the older flat layout. A missing/wrong-shaped field yields no items
+/// for that container rather than failing the whole extraction (CLAUDE.md
+/// "Data safety") — cross-check against a real fetch the first time a key
+/// is available, per this module's own standing instruction.
+fn extract_inventory_items(member: &Value) -> Vec<nbt::ItemStack> {
+    fn container_b64<'a>(root: &'a Value, path: &[&str]) -> Option<&'a str> {
+        let mut current = root;
+        for key in path {
+            current = current.get(key)?;
+        }
+        current.as_str()
+    }
+
+    let paths: &[&[&str]] = &[
+        &["inventory", "inv_contents", "data"],
+        &["inventory", "inv_armor", "data"],
+        &["inventory", "ender_chest_contents", "data"],
+        &["inventory", "wardrobe_contents", "data"],
+        &["inventory", "personal_vault_contents", "data"],
+        &["bag_contents", "talisman_bag", "data"],
+    ];
+
+    paths
+        .iter()
+        .filter_map(|path| container_b64(member, path))
+        .flat_map(nbt::decode_item_list)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -700,5 +803,68 @@ mod tests {
         assert_eq!(hotm.powder_mithril, Some(10.0));
         assert_eq!(hotm.powder_gemstone, None);
         assert_eq!(hotm.nodes.get("mining_speed"), Some(&5));
+    }
+
+    // --- extract_inventory_items (M4d) --------------------------------
+    //
+    // Real 4b fixtures (themselves transcribed from a real player's real
+    // items), placed at the field paths this module's own doc comment
+    // flags as an unverified guess at the modern Hypixel schema.
+
+    const ARMOR_BOOTS: &str = include_str!("../../tests/fixtures/armor_boots.b64");
+    const WEAPON_FULL_ENCHANTS: &str =
+        include_str!("../../tests/fixtures/weapon_full_enchants.b64");
+
+    #[test]
+    fn extract_inventory_items_reads_all_six_list_containers_at_the_guessed_paths() {
+        let member = serde_json::json!({
+            "inventory": {
+                "inv_contents": { "data": WEAPON_FULL_ENCHANTS.trim() },
+                "inv_armor": { "data": ARMOR_BOOTS.trim() },
+                "ender_chest_contents": { "data": ARMOR_BOOTS.trim() },
+                "wardrobe_contents": { "data": ARMOR_BOOTS.trim() },
+                "personal_vault_contents": { "data": ARMOR_BOOTS.trim() },
+            },
+            "bag_contents": {
+                "talisman_bag": { "data": ARMOR_BOOTS.trim() },
+            },
+        });
+
+        let items = extract_inventory_items(&member);
+
+        // 1 from inv_contents (weapon) + 5 x 1 from the ARMOR_BOOTS-seeded
+        // containers = 6 total, proving every one of the 6 paths was read.
+        assert_eq!(items.len(), 6);
+        assert_eq!(
+            items
+                .iter()
+                .filter(|i| i.skyblock_id.as_deref() == Some("ASPECT_OF_THE_VOID"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            items
+                .iter()
+                .filter(|i| i.skyblock_id.as_deref() == Some("WISE_WITHER_BOOTS"))
+                .count(),
+            5
+        );
+    }
+
+    #[test]
+    fn extract_inventory_items_tolerates_missing_fields() {
+        assert_eq!(extract_inventory_items(&serde_json::json!({})).len(), 0);
+        assert_eq!(
+            extract_inventory_items(&serde_json::json!({ "inventory": {} })).len(),
+            0
+        );
+        // Wrong-shaped (not a string) `data` -- must not panic.
+        assert_eq!(
+            extract_inventory_items(&serde_json::json!({
+                "inventory": { "inv_contents": { "data": 12345 } }
+            }))
+            .len(),
+            0
+        );
     }
 }

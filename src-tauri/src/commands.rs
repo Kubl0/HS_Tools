@@ -9,6 +9,7 @@ use crate::services::craft;
 use crate::services::forge;
 use crate::services::profile;
 use crate::services::timers;
+use crate::services::valuation;
 use crate::services::wiki;
 use crate::settings;
 
@@ -146,6 +147,47 @@ pub fn get_auction_stats(
 ) -> Result<auctions::AuctionStats, String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     auctions::get_auction_stats(&conn, &item_id, days as i64).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn search_active_bins(
+    db: State<'_, Db>,
+    query: String,
+    limit: u32,
+) -> Result<Vec<auctions::ActiveBinRef>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    auctions::search_active_bins(&conn, &query, limit as usize).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn value_item_bytes(
+    db: State<'_, Db>,
+    item_bytes: String,
+) -> Result<Option<valuation::ItemValuation>, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    Ok(valuation::value_item_bytes(&conn, &item_bytes))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn value_item_by_id(
+    db: State<'_, Db>,
+    item_id: String,
+) -> Result<valuation::ItemValuation, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    Ok(valuation::value_item_by_id(&conn, &item_id))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn value_active_bin(
+    db: State<'_, Db>,
+    listing: auctions::ActiveBinRef,
+) -> Result<valuation::ItemValuation, String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    Ok(valuation::value_active_bin(&conn, &listing))
 }
 
 #[tauri::command]
@@ -333,6 +375,18 @@ pub async fn get_profile(
     profile_name: Option<String>,
 ) -> Result<Option<profile::ProfileSummary>, String> {
     profile::get_profile(&db, &ign, profile_name.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_inventory_value(
+    db: State<'_, Db>,
+    ign: String,
+    profile_name: Option<String>,
+) -> Result<Option<profile::InventoryValueSummary>, String> {
+    profile::get_inventory_value(&db, &ign, profile_name.as_deref())
         .await
         .map_err(|e| e.to_string())
 }

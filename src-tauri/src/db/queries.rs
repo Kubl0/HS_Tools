@@ -666,6 +666,30 @@ pub fn lowest_active_bin_for(
     .optional()
 }
 
+/// Every currently-active BIN listing, unfiltered — for
+/// `services::auctions::search_active_bins` (M4d) to fuzzy-match over in
+/// memory, same fetch-all-then-match shape as `all_item_summaries`/
+/// `latest_bazaar_snapshots`.
+pub fn all_active_bins(conn: &Connection) -> rusqlite::Result<Vec<ActiveBinRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT uuid, item_id, price, count, ends_at, item_name, attributes_json FROM active_bins",
+    )?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(ActiveBinRow {
+                uuid: row.get(0)?,
+                item_id: row.get(1)?,
+                price: row.get(2)?,
+                count: row.get(3)?,
+                ends_at: row.get(4)?,
+                item_name: row.get(5)?,
+                attributes_json: row.get(6)?,
+            })
+        })?
+        .collect();
+    rows
+}
+
 // --- forge recipes (M2c) ---------------------------------------------------
 
 #[derive(Debug, Clone)]
