@@ -1096,6 +1096,18 @@ the navigation/visual rework itself.
   expanding Hyperion's Necron's Blade ingredient (not bazaar-tradeable) showed the empty
   state; searching the Bazaar section for "Enchanted Diamond" and selecting it via the
   palette showed the live buy/sell/chart data through the same component.
+  - **Post-M4 §5 fix**: that empty state was misleading for AH-only items -- "no bazaar data"
+    read as *missing* data when the real answer is "wrong data source, this was never going
+    to have bazaar data." `getBazaarProduct` returning `null` is itself the cheap signal
+    (no new state needed, per the section's own suggestion) that gates a fallback to
+    `getLowestBin`/`getAuctionStats` (both existed since M2a, never had a caller before this).
+    A visually distinct `AuctionDetailPane` (gavel icon, cyan "not bazaar-tradeable" label,
+    Lowest BIN + P25/median/P75) renders instead of the bazaar Buy/Sell layout whenever either
+    call finds real data; the plain "nothing found" state now only shows once *both* sources
+    have been tried and both came back empty. Live-CDP-verified: expanding Hyperion's Necron's
+    Blade ingredient now shows Lowest BIN 509.00M and a 7-day median/p25/p75 instead of the old
+    empty state, in both the Recipes split (verified directly) and the Forge split (same
+    component, confirmed by reading `ForgePanel.tsx`'s own `<BazaarDetailPane>` usage).
 - Bazaar rows had no `icon_path` at all before this milestone (Forge and Recipes already
   had it via a separate `item_icons` join). Extended the same join
   (`LATEST_SNAPSHOT_SELECT` in `db/queries.rs`) rather than inventing a second mechanism.

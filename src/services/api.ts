@@ -41,6 +41,11 @@ export const api = {
   ) => unwrap(commands.getBazaarHistory(productId, interval, from, to)),
   getBazaarSpreads: (minVolume: number, limit: number) =>
     unwrap(commands.getBazaarSpreads(minVolume, limit)),
+  getLowestBin: (itemId: string) => unwrap(commands.getLowestBin(itemId)),
+  getSaleHistory: (itemId: string, days: number) =>
+    unwrap(commands.getSaleHistory(itemId, days)),
+  getAuctionStats: (itemId: string, days: number) =>
+    unwrap(commands.getAuctionStats(itemId, days)),
   getRecipeTree: (itemId: string, depth: number) =>
     unwrap(commands.getRecipeTree(itemId, depth)),
   getRecipeUses: (itemId: string) => unwrap(commands.getRecipeUses(itemId)),
