@@ -983,6 +983,42 @@ here.
     honors that argument when it creates a fresh browser process for the app's user-data-folder --
     found and fixed live during this same verification pass when a relaunch's CDP endpoint
     never came up.
+- **Post-M4 §3**: `docs/POST_M4_FIXES.md` §3 reported timer notifications "apparently" firing via
+  PowerShell rather than a native mechanism, asking for investigation before any change. They
+  don't — `ingest::timers::notify` has called `tauri-plugin-notification` since it was written
+  (see the M3c implementation note above: "looked up via Context7 rather than memory"), confirmed
+  by searching this file's *entire* git history for any PowerShell invocation in `timers.rs` —
+  zero hits, at any point. No PowerShell mechanism, leftover or otherwise, has ever existed in
+  this codebase; the report's premise didn't hold, so nothing was replaced. What genuinely was
+  missing, per the same section's three explicitly-named requirements: an audible sound and an
+  in-app visual toast — confirmed absent by searching the whole frontend for any
+  toast/sound/notification code before starting, not assumed. Added both, sharing one firing
+  point with the already-working OS notification rather than duplicating its lead-time/dedup
+  logic:
+  - Rust: `ingest::timers::notify` now also emits a `timer-notification` tauri-specta event
+    (`TimerNotification { title, body }`) alongside the existing OS notification call — one
+    `notify()` call drives all three channels, so the toast/sound can never fire out of step with
+    the OS notification's own `notify_lead_secs`/per-timer `notify` gating.
+  - Frontend: `useTimerNotifications` (mounted once in `AppShell`) listens for that event, shows a
+    `sonner` toast (`src/components/ui/sonner.tsx`, themed to this app's dark-only palette) and
+    plays a short two-tone chime synthesized via the Web Audio API — no bundled audio file, same
+    licensing reasoning the icon pipeline already applies to not bundling third-party assets.
+  - **A real, reproduced-then-resolved bug along the way**: adding the `sonner` dependency
+    mid-session (`pnpm add sonner` while `pnpm tauri dev` was already running) hit a genuine Vite
+    dev-server race — the newly-discovered dependency got pre-bundled and hot-swapped in a way
+    that left the page with two inconsistent React module resolutions for one render, throwing
+    `Invalid hook call ... Cannot read properties of null (reading 'useState')` inside `<Toaster>`
+    once. A `node_modules/.vite` cache clear plus a full process relaunch (not just a page reload)
+    cleared it permanently; not reproduced again afterward. Worth knowing if a future
+    mid-session `pnpm add` on a running dev server ever throws the same error.
+  - Live-verified end to end via CDP against the real app, not just code review: created a
+    real one-shot timer through the Timers panel form, confirmed the toast rendered with the
+    correct title/body once the backend's 15s sweep fired it (`section[aria-label^="Notifications"]`
+    contained "Timer done" + the label), and confirmed the event also fires correctly for a real
+    calendar-event lead-time notification (observed "Upcoming SkyBlock event / Jacob's Farming
+    Contest" render unprompted during testing). Did **not** verify the chime is audible on real
+    hardware — no way to confirm actual sound output through CDP; only that `AudioContext` runs
+    without throwing.
 
 ### M3.5 — Navigation redesign & visual design pass
 

@@ -20,13 +20,27 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
+use tauri_specta::Event;
 
 use crate::db::{now_unix, queries, Db};
 use crate::services::calendar;
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(15);
+
+/// Payload for the `timer-notification` event (docs/POST_M4_FIXES.md §3).
+/// The frontend listens for this to drive the sound + in-app toast that
+/// accompany the OS notification `notify()` already shows below -- one
+/// firing point for all three, so the toast/sound automatically respect
+/// the same `notify_lead_secs`/per-timer `notify` gating the OS
+/// notification already does, with no separate logic to keep in sync.
+#[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+pub struct TimerNotification {
+    pub title: String,
+    pub body: String,
+}
 
 /// Dedup set for calendar-event lead-time notifications, `app.manage`d
 /// alongside `Db` -- see the module-level note on why this lives in memory
@@ -37,6 +51,13 @@ pub struct NotifiedEvents(Mutex<HashSet<(String, i64)>>);
 fn notify(app: &AppHandle, title: &str, body: &str) {
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
         tracing::warn!(error = %e, title, "failed to show notification");
+    }
+    let event = TimerNotification {
+        title: title.to_string(),
+        body: body.to_string(),
+    };
+    if let Err(e) = event.emit(app) {
+        tracing::warn!(error = %e, title, "failed to emit timer-notification event");
     }
 }
 
@@ -73,7 +94,9 @@ fn sweep_calendar_events(app: &AppHandle, conn: &rusqlite::Connection) {
     };
 
     let now = now_unix() as f64;
-    let mut seen = already_notified.lock().expect("notified-set mutex poisoned");
+    let mut seen = already_notified
+        .lock()
+        .expect("notified-set mutex poisoned");
     for event in events {
         let lead_secs = event.notify_lead_secs as f64;
         if event.starts_at - lead_secs > now {

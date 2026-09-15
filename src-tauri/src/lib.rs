@@ -10,7 +10,7 @@ mod settings;
 use logs::LogDir;
 use specta_typescript::Typescript;
 use tauri::Manager;
-use tauri_specta::{collect_commands, Builder};
+use tauri_specta::{collect_commands, collect_events, Builder};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 /// Shared between `run()` and the `export_bindings` test below, so
@@ -18,51 +18,53 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 /// doesn't require launching the actual GUI app — `tauri-specta`'s command
 /// list/export only needs this builder, not a running window.
 fn build_specta_builder() -> Builder<tauri::Wry> {
-    Builder::<tauri::Wry>::new().commands(collect_commands![
-        commands::get_settings_status,
-        commands::set_hypixel_api_key,
-        commands::clear_hypixel_api_key,
-        commands::set_coflnet_token,
-        commands::clear_coflnet_token,
-        commands::set_default_ign,
-        commands::set_quick_forge_level,
-        commands::set_forge_slot_count,
-        commands::get_recent_logs,
-        commands::get_bazaar_product,
-        commands::search_bazaar,
-        commands::get_bazaar_history,
-        commands::get_bazaar_spreads,
-        commands::get_lowest_bin,
-        commands::get_sale_history,
-        commands::get_auction_stats,
-        commands::search_active_bins,
-        commands::value_item_bytes,
-        commands::value_item_by_id,
-        commands::value_active_bin,
-        commands::get_recipe_tree,
-        commands::get_recipe_uses,
-        commands::search_recipe_items,
-        commands::list_forge_recipes,
-        commands::get_forge_profit,
-        commands::rank_forge_profits,
-        commands::search_wiki,
-        commands::get_wiki_article,
-        commands::get_skyblock_time,
-        commands::list_upcoming_events,
-        commands::list_calendar_events,
-        commands::set_calendar_event_enabled,
-        commands::list_timers,
-        commands::create_timer,
-        commands::create_forge_timer,
-        commands::cancel_timer,
-        commands::resolve_player,
-        commands::list_profiles,
-        commands::get_profile,
-        commands::get_inventory_value,
-        commands::list_tracked_players,
-        commands::track_player,
-        commands::untrack_player,
-    ])
+    Builder::<tauri::Wry>::new()
+        .commands(collect_commands![
+            commands::get_settings_status,
+            commands::set_hypixel_api_key,
+            commands::clear_hypixel_api_key,
+            commands::set_coflnet_token,
+            commands::clear_coflnet_token,
+            commands::set_default_ign,
+            commands::set_quick_forge_level,
+            commands::set_forge_slot_count,
+            commands::get_recent_logs,
+            commands::get_bazaar_product,
+            commands::search_bazaar,
+            commands::get_bazaar_history,
+            commands::get_bazaar_spreads,
+            commands::get_lowest_bin,
+            commands::get_sale_history,
+            commands::get_auction_stats,
+            commands::search_active_bins,
+            commands::value_item_bytes,
+            commands::value_item_by_id,
+            commands::value_active_bin,
+            commands::get_recipe_tree,
+            commands::get_recipe_uses,
+            commands::search_recipe_items,
+            commands::list_forge_recipes,
+            commands::get_forge_profit,
+            commands::rank_forge_profits,
+            commands::search_wiki,
+            commands::get_wiki_article,
+            commands::get_skyblock_time,
+            commands::list_upcoming_events,
+            commands::list_calendar_events,
+            commands::set_calendar_event_enabled,
+            commands::list_timers,
+            commands::create_timer,
+            commands::create_forge_timer,
+            commands::cancel_timer,
+            commands::resolve_player,
+            commands::list_profiles,
+            commands::get_profile,
+            commands::get_inventory_value,
+            commands::list_tracked_players,
+            commands::track_player,
+            commands::untrack_player,
+        ])
+        .events(collect_events![ingest::timers::TimerNotification])
 }
 
 fn init_tracing(log_dir: &std::path::Path) -> tracing_appender::non_blocking::WorkerGuard {
