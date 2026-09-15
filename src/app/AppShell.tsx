@@ -4,6 +4,7 @@ import { Sidebar } from "./Sidebar";
 import { SectionOutlet } from "./SectionOutlet";
 import { SettingsDialog } from "./SettingsDialog";
 import { CommandPalette } from "@/palette/CommandPalette";
+import { ChatDrawer } from "@/panels/chat/ChatDrawer";
 import { useTimerNotifications } from "./useTimerNotifications";
 
 export function AppShell() {
@@ -14,6 +15,7 @@ export function AppShell() {
       <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
         <Sidebar />
         <SectionOutlet />
+        <ChatDrawer />
       </div>
       <CommandPalette />
       <SettingsDialog />

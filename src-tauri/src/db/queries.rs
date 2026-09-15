@@ -1263,3 +1263,140 @@ pub fn upsert_item_valuation(
     )?;
     Ok(())
 }
+
+// --- chat history (docs/SPEC.md §6, §8 M5 5c) ---------------------------
+
+pub struct ChatConversationRow {
+    pub id: i64,
+    pub title: String,
+    pub provider: String,
+    pub model: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn map_chat_conversation_row(row: &rusqlite::Row) -> rusqlite::Result<ChatConversationRow> {
+    Ok(ChatConversationRow {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        provider: row.get(2)?,
+        model: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
+    })
+}
+
+const CHAT_CONVERSATION_COLUMNS: &str = "id, title, provider, model, created_at, updated_at";
+
+pub fn insert_chat_conversation(
+    conn: &Connection,
+    title: &str,
+    provider: &str,
+    model: &str,
+    now: i64,
+) -> rusqlite::Result<i64> {
+    conn.execute(
+        "INSERT INTO chat_conversations (title, provider, model, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?4)",
+        params![title, provider, model, now],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn list_chat_conversations(conn: &Connection) -> rusqlite::Result<Vec<ChatConversationRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {CHAT_CONVERSATION_COLUMNS} FROM chat_conversations ORDER BY updated_at DESC"
+    ))?;
+    let rows = stmt.query_map([], map_chat_conversation_row)?.collect();
+    rows
+}
+
+pub fn get_chat_conversation(
+    conn: &Connection,
+    id: i64,
+) -> rusqlite::Result<Option<ChatConversationRow>> {
+    conn.query_row(
+        &format!("SELECT {CHAT_CONVERSATION_COLUMNS} FROM chat_conversations WHERE id = ?1"),
+        params![id],
+        map_chat_conversation_row,
+    )
+    .optional()
+}
+
+pub fn delete_chat_conversation(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM chat_conversations WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub struct ChatMessageRow {
+    pub turn_json: String,
+    pub hit_round_cap: bool,
+    pub number_flags_json: Option<String>,
+}
+
+/// One turn to append, as the caller (`services::chat`) wants it stored --
+/// `hit_round_cap`/`number_flags_json` are only ever non-default on the
+/// final synthesized Assistant turn of a user-message cycle, never on the
+/// intermediate tool-call/tool-result turns alongside it.
+pub struct NewChatMessage {
+    pub turn_json: String,
+    pub hit_round_cap: bool,
+    pub number_flags_json: Option<String>,
+}
+
+pub fn get_chat_messages(conn: &Connection, conversation_id: i64) -> rusqlite::Result<Vec<ChatMessageRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT seq, turn_json, hit_round_cap, number_flags_json FROM chat_messages
+         WHERE conversation_id = ?1 ORDER BY seq ASC",
+    )?;
+    let rows = stmt
+        .query_map(params![conversation_id], |row| {
+            Ok(ChatMessageRow {
+                turn_json: row.get(1)?,
+                hit_round_cap: row.get::<_, i64>(2)? != 0,
+                number_flags_json: row.get(3)?,
+            })
+        })?
+        .collect();
+    rows
+}
+
+/// Appends `messages` in order, `seq` continuing from whatever's already
+/// stored for this conversation (never renumbered) -- one transaction so a
+/// mid-turn crash can't leave a partial tool-call/tool-result sequence
+/// behind. Also bumps `chat_conversations.updated_at` so the conversation
+/// list (`list_chat_conversations`, ordered by it) reflects recent activity.
+pub fn append_chat_messages(
+    conn: &mut Connection,
+    conversation_id: i64,
+    messages: &[NewChatMessage],
+    now: i64,
+) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let next_seq: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM chat_messages WHERE conversation_id = ?1",
+            params![conversation_id],
+            |row| row.get(0),
+        )?;
+        let mut stmt = tx.prepare(
+            "INSERT INTO chat_messages (conversation_id, seq, turn_json, hit_round_cap, number_flags_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )?;
+        for (i, m) in messages.iter().enumerate() {
+            stmt.execute(params![
+                conversation_id,
+                next_seq + i as i64,
+                m.turn_json,
+                m.hit_round_cap as i64,
+                m.number_flags_json,
+                now,
+            ])?;
+        }
+        tx.execute(
+            "UPDATE chat_conversations SET updated_at = ?2 WHERE id = ?1",
+            params![conversation_id, now],
+        )?;
+    }
+    tx.commit()
+}

@@ -45,6 +45,12 @@ interface UiState {
    * selects it and shows its stats/sale-history detail pane. */
   selectedAuctionItemId: string | null;
   setSelectedAuctionItemId: (itemId: string | null) => void;
+  /** The AI chat lives in a persistent docked drawer, not its own sidebar
+   * section (docs/SPEC.md §8 M3.5 Stage 1 decision) -- this toggles it open
+   * alongside whatever section is active. Not persisted; every launch
+   * starts closed. */
+  chatDrawerOpen: boolean;
+  setChatDrawerOpen: (open: boolean) => void;
 }
 
 export interface RecipeNavTarget {
@@ -91,4 +97,6 @@ export const useUiStore = create<UiState>((set) => ({
   setInventoryValueNavTarget: (ign) => set({ inventoryValueNavTarget: ign }),
   selectedAuctionItemId: null,
   setSelectedAuctionItemId: (itemId) => set({ selectedAuctionItemId: itemId }),
+  chatDrawerOpen: false,
+  setChatDrawerOpen: (open) => set({ chatDrawerOpen: open }),
 }));

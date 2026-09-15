@@ -101,6 +101,17 @@ export const api = {
   clearAiApiKey: () => unwrap(commands.clearAiApiKey()),
   getOllamaStatus: (baseUrl: string, model: string) => commands.getOllamaStatus(baseUrl, model),
   listAiTools: () => commands.listAiTools(),
+  createChatConversation: (title: string, provider: string, model: string) =>
+    unwrap(commands.createChatConversation(title, provider, model)),
+  listChatConversations: () => unwrap(commands.listChatConversations()),
+  getChatConversation: (id: number) => unwrap(commands.getChatConversation(id)),
+  appendChatTurns: (
+    conversationId: number,
+    turns: Parameters<typeof commands.appendChatTurns>[1],
+    hitRoundCap: boolean,
+    numberFlagsJson: string | null,
+  ) => unwrap(commands.appendChatTurns(conversationId, turns, hitRoundCap, numberFlagsJson)),
+  deleteChatConversation: (id: number) => unwrap(commands.deleteChatConversation(id)),
 };
 
 export type BazaarInterval = "5m" | "1h" | "1d";

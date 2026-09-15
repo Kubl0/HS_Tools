@@ -277,6 +277,24 @@ export const commands = {
 	 *  tool schemas itself.
 	 */
 	listAiTools: () => __TAURI_INVOKE<AiToolDef[]>("list_ai_tools"),
+	createChatConversation: (title: string, provider: string, model: string) => typedError<number, string>(__TAURI_INVOKE("create_chat_conversation", { title, provider, model })),
+	listChatConversations: () => typedError<ChatConversationRef[], string>(__TAURI_INVOKE("list_chat_conversations")),
+	getChatConversation: (id: number) => typedError<{
+	id: number,
+	title: string,
+	provider: string,
+	model: string,
+	turns: PersistedChatTurn[],
+} | null, string>(__TAURI_INVOKE("get_chat_conversation", { id })),
+	/**
+	 *  `turns` are appended verbatim, in order; `hit_round_cap`/`number_flags_json`
+	 *  apply only to the last entry (see `services::chat`'s doc comment) --
+	 *  the caller (`useChatSession.ts`) always passes the full set of new turns
+	 *  produced by one user-message cycle, ending in the synthesized final
+	 *  Assistant text turn.
+	 */
+	appendChatTurns: (conversationId: number, turns: ChatTurn[], hitRoundCap: boolean, numberFlagsJson: string | null) => typedError<null, string>(__TAURI_INVOKE("append_chat_turns", { conversationId, turns, hitRoundCap, numberFlagsJson })),
+	deleteChatConversation: (id: number) => typedError<null, string>(__TAURI_INVOKE("delete_chat_conversation", { id })),
 };
 
 /** Events */
@@ -409,6 +427,23 @@ export type ChatConfig = {
 	model: string,
 	/**  `<= 0` means "use the provider's own default" (see each builder). */
 	max_tokens: number,
+};
+
+export type ChatConversationDetail = {
+	id: number,
+	title: string,
+	provider: string,
+	model: string,
+	turns: PersistedChatTurn[],
+};
+
+export type ChatConversationRef = {
+	id: number,
+	title: string,
+	provider: string,
+	model: string,
+	created_at: number | null,
+	updated_at: number | null,
 };
 
 /**
@@ -641,6 +676,21 @@ export type OllamaStatus = {
 	installed_models: string[],
 	/**  `None` when `model` isn't in `installed_models` at all (not pulled). */
 	model_supports_tools: boolean | null,
+};
+
+/**
+ *  One stored turn, with the per-turn rendering metadata that lives beside
+ *  it in `chat_messages` but isn't part of `ChatTurn` itself.
+ */
+export type PersistedChatTurn = {
+	turn: ChatTurn,
+	hit_round_cap: boolean,
+	/**
+	 *  JSON-encoded `NumberFlag[]` (TS-only type, `src/ai/numericValidator.ts`)
+	 *  -- `None` on every turn except a final Assistant text turn that
+	 *  actually had flags.
+	 */
+	number_flags_json: string | null,
 };
 
 export type PlayerRef = {

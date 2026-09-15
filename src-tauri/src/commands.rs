@@ -7,6 +7,7 @@ use crate::logs::{self, LogDir};
 use crate::services::auctions;
 use crate::services::bazaar;
 use crate::services::calendar;
+use crate::services::chat;
 use crate::services::craft;
 use crate::services::external_tools;
 use crate::services::forge;
@@ -524,4 +525,62 @@ pub fn list_external_tools() -> Vec<external_tools::ExternalTool> {
 #[specta::specta]
 pub fn list_ai_tools() -> Vec<provider::AiToolDef> {
     ai_tools::list_ai_tools()
+}
+
+// --- Chat conversation persistence (docs/SPEC.md §6, §8 M5 5c) -----------
+
+#[tauri::command]
+#[specta::specta]
+pub fn create_chat_conversation(
+    db: State<'_, Db>,
+    title: String,
+    provider: String,
+    model: String,
+) -> Result<i32, String> {
+    chat::create_conversation(&db, &title, &provider, &model).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn list_chat_conversations(db: State<'_, Db>) -> Result<Vec<chat::ChatConversationRef>, String> {
+    chat::list_conversations(&db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_chat_conversation(
+    db: State<'_, Db>,
+    id: i32,
+) -> Result<Option<chat::ChatConversationDetail>, String> {
+    chat::get_conversation(&db, id).map_err(|e| e.to_string())
+}
+
+/// `turns` are appended verbatim, in order; `hit_round_cap`/`number_flags_json`
+/// apply only to the last entry (see `services::chat`'s doc comment) --
+/// the caller (`useChatSession.ts`) always passes the full set of new turns
+/// produced by one user-message cycle, ending in the synthesized final
+/// Assistant text turn.
+#[tauri::command]
+#[specta::specta]
+pub fn append_chat_turns(
+    db: State<'_, Db>,
+    conversation_id: i32,
+    turns: Vec<ChatTurn>,
+    hit_round_cap: bool,
+    number_flags_json: Option<String>,
+) -> Result<(), String> {
+    chat::append_turns(
+        &db,
+        conversation_id,
+        &turns,
+        hit_round_cap,
+        number_flags_json.as_deref(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn delete_chat_conversation(db: State<'_, Db>, id: i32) -> Result<(), String> {
+    chat::delete_conversation(&db, id).map_err(|e| e.to_string())
 }

@@ -1,6 +1,7 @@
 pub mod auctions;
 pub mod bazaar;
 pub mod calendar;
+pub mod chat;
 pub mod craft;
 pub mod external_tools;
 pub mod forge;

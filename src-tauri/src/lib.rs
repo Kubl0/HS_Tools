@@ -75,6 +75,11 @@ fn build_specta_builder() -> Builder<tauri::Wry> {
             commands::compare_upgrade,
             commands::list_external_tools,
             commands::list_ai_tools,
+            commands::create_chat_conversation,
+            commands::list_chat_conversations,
+            commands::get_chat_conversation,
+            commands::append_chat_turns,
+            commands::delete_chat_conversation,
         ])
         .events(collect_events![
             ingest::timers::TimerNotification,
