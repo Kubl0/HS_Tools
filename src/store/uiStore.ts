@@ -33,6 +33,14 @@ interface UiState {
    * not just a section change. */
   timersFocusTick: number;
   bumpTimersFocus: () => void;
+  /** Set by the `value <item>` palette command; the Item Inspector panel
+   * pre-fills a "clean" base-item lookup for it. */
+  inspectorNavTarget: InspectorNavTarget | null;
+  setInspectorNavTarget: (target: InspectorNavTarget | null) => void;
+  /** Set by the `inv <ign>` palette command; the Inventory Value panel
+   * pre-fills and resolves that IGN. */
+  inventoryValueNavTarget: string | null;
+  setInventoryValueNavTarget: (ign: string | null) => void;
 }
 
 export interface RecipeNavTarget {
@@ -48,6 +56,10 @@ export interface WikiNavTarget {
 export interface ExternalToolNavTarget {
   panelId: string;
   url: string;
+}
+
+export interface InspectorNavTarget {
+  itemId: string;
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -69,4 +81,8 @@ export const useUiStore = create<UiState>((set) => ({
   setExternalToolNavTarget: (target) => set({ externalToolNavTarget: target }),
   timersFocusTick: 0,
   bumpTimersFocus: () => set((s) => ({ timersFocusTick: s.timersFocusTick + 1 })),
+  inspectorNavTarget: null,
+  setInspectorNavTarget: (target) => set({ inspectorNavTarget: target }),
+  inventoryValueNavTarget: null,
+  setInventoryValueNavTarget: (ign) => set({ inventoryValueNavTarget: ign }),
 }));

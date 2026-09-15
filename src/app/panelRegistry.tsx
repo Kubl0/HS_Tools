@@ -4,7 +4,9 @@ import {
   Coins,
   Flame,
   Grid2x2,
+  Package2,
   ScrollText,
+  Search,
   User,
   Wrench,
   type LucideIcon,
@@ -13,6 +15,8 @@ import { BazaarPanel } from "@/panels/bazaar/BazaarPanel";
 import { ExternalToolPanel } from "@/panels/external/ExternalToolPanel";
 import { EXTERNAL_TOOLS } from "@/panels/external/externalTools";
 import { ForgePanel } from "@/panels/forge/ForgePanel";
+import { InspectorPanel } from "@/panels/inspector/InspectorPanel";
+import { InventoryValuePanel } from "@/panels/inventoryValue/InventoryValuePanel";
 import { LogViewerPanel } from "@/panels/logs/LogViewerPanel";
 import { ProfilePanel } from "@/panels/profile/ProfilePanel";
 import { RecipePanel } from "@/panels/recipe/RecipePanel";
@@ -54,6 +58,20 @@ export const PANEL_REGISTRY: PanelDefinition[] = [
   { id: "forge", title: "Forge", group: "Market", icon: Flame, component: ForgePanel },
   { id: "recipe", title: "Recipes", group: "Crafting", icon: Grid2x2, component: RecipePanel },
   { id: "profile", title: "Profile", group: "Player", icon: User, component: ProfilePanel },
+  {
+    id: "inspector",
+    title: "Item Inspector",
+    group: "Player",
+    icon: Search,
+    component: InspectorPanel,
+  },
+  {
+    id: "inventoryValue",
+    title: "Inventory Value",
+    group: "Player",
+    icon: Package2,
+    component: InventoryValuePanel,
+  },
   { id: "wiki", title: "Wiki", group: "Reference", icon: BookOpen, component: WikiPanel },
   {
     id: "timers",

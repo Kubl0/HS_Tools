@@ -4,6 +4,7 @@
 // into plain promises that reject on error, so the rest of the app doesn't
 // need to know about the wire format.
 import { commands } from "./bindings";
+import type { ActiveBinRef } from "./bindings";
 
 type CommandResult<T, E> =
   { status: "ok"; data: T } | { status: "error"; error: E };
@@ -77,9 +78,16 @@ export const api = {
   listProfiles: (ign: string) => unwrap(commands.listProfiles(ign)),
   getProfile: (ign: string, profileName: string | null) =>
     unwrap(commands.getProfile(ign, profileName)),
+  getInventoryValue: (ign: string, profileName: string | null) =>
+    unwrap(commands.getInventoryValue(ign, profileName)),
   listTrackedPlayers: () => unwrap(commands.listTrackedPlayers()),
   trackPlayer: (ign: string) => unwrap(commands.trackPlayer(ign)),
   untrackPlayer: (uuid: string) => unwrap(commands.untrackPlayer(uuid)),
+  searchActiveBins: (query: string, limit: number) =>
+    unwrap(commands.searchActiveBins(query, limit)),
+  valueItemBytes: (itemBytes: string) => unwrap(commands.valueItemBytes(itemBytes)),
+  valueItemById: (itemId: string) => unwrap(commands.valueItemById(itemId)),
+  valueActiveBin: (listing: ActiveBinRef) => unwrap(commands.valueActiveBin(listing)),
 };
 
 export type BazaarInterval = "5m" | "1h" | "1d";

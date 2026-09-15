@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Globe, Settings, Timer as TimerIcon } from "lucide-react";
+import {
+  CalendarClock,
+  Globe,
+  Package2,
+  Search as SearchIcon,
+  Settings,
+  Timer as TimerIcon,
+} from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -28,10 +35,13 @@ const USES_PREFIX = /^uses(?:\s+(.*))?$/i;
 const FORGE_PREFIX = /^forge(?:\s+(.*))?$/i;
 const WIKI_PREFIX = /^wiki(?:\s+(.*))?$/i;
 const TIMER_PREFIX = /^timer\s+(.+)$/i;
+const VALUE_PREFIX = /^value(?:\s+(.*))?$/i;
+const INV_PREFIX = /^inv\s+(.+)$/i;
 const BAZAAR_PALETTE_LIMIT = 20;
 const RECIPE_PALETTE_LIMIT = 20;
 const FORGE_PALETTE_LIMIT = 20;
 const WIKI_PALETTE_LIMIT = 10;
+const VALUE_PALETTE_LIMIT = 20;
 // Unlike bazaar/recipe/forge, a wiki search is a live request to an
 // external site rather than a local DB lookup -- debounce it so typing
 // doesn't fire a request per keystroke.
@@ -50,6 +60,8 @@ export function CommandPalette() {
   const setWikiNavTarget = useUiStore((s) => s.setWikiNavTarget);
   const setExternalToolNavTarget = useUiStore((s) => s.setExternalToolNavTarget);
   const bumpTimersFocus = useUiStore((s) => s.bumpTimersFocus);
+  const setInspectorNavTarget = useUiStore((s) => s.setInspectorNavTarget);
+  const setInventoryValueNavTarget = useUiStore((s) => s.setInventoryValueNavTarget);
 
   const bazaarQuery = search.match(BAZAAR_PREFIX)?.[1] ?? null;
   const inBazaarMode = bazaarQuery !== null;
@@ -62,6 +74,12 @@ export function CommandPalette() {
 
   const forgeQuery = search.match(FORGE_PREFIX)?.[1] ?? null;
   const inForgeMode = forgeQuery !== null;
+
+  const valueQuery = search.match(VALUE_PREFIX)?.[1] ?? null;
+  const inValueMode = valueQuery !== null;
+
+  const invIgn = search.match(INV_PREFIX)?.[1] ?? null;
+  const inInvMode = invIgn !== null;
 
   const wikiQuery = search.match(WIKI_PREFIX)?.[1] ?? null;
   const inWikiMode = wikiQuery !== null;
@@ -76,12 +94,27 @@ export function CommandPalette() {
   const inTimerMode = timerSpec !== null;
 
   const inSpecialMode =
-    inBazaarMode || inRecipeMode || inUsesMode || inForgeMode || inWikiMode || inTimerMode;
+    inBazaarMode ||
+    inRecipeMode ||
+    inUsesMode ||
+    inForgeMode ||
+    inWikiMode ||
+    inTimerMode ||
+    inValueMode ||
+    inInvMode;
 
   const { data: bazaarResults } = useQuery({
     queryKey: ["palette-bazaar-search", bazaarQuery],
     queryFn: () => api.searchBazaar(bazaarQuery ?? "", BAZAAR_PALETTE_LIMIT),
     enabled: inBazaarMode,
+  });
+
+  // `value <item>` reuses the same NEU-REPO item search `recipe <item>`
+  // does -- a "clean" base item to inspect, not a specific real instance.
+  const { data: valueItemResults } = useQuery({
+    queryKey: ["palette-value-item-search", valueQuery],
+    queryFn: () => api.searchRecipeItems(valueQuery ?? "", VALUE_PALETTE_LIMIT),
+    enabled: inValueMode,
   });
 
   const { data: recipeItemResults } = useQuery({
@@ -134,7 +167,7 @@ export function CommandPalette() {
     <CommandDialog open={paletteOpen} onOpenChange={setPaletteOpen}>
       <Command shouldFilter={!inSpecialMode}>
         <CommandInput
-          placeholder="Type a command, 'bz <item>', 'recipe <item>', 'forge <item>', 'wiki <query>', or 'timer 45m <label>'..."
+          placeholder="Type a command, 'bz <item>', 'recipe <item>', 'forge <item>', 'wiki <query>', 'value <item>', 'inv <ign>', or 'timer 45m <label>'..."
           value={search}
           onValueChange={setSearch}
         />
@@ -249,6 +282,41 @@ export function CommandPalette() {
                   <span>{r.output_name}</span>
                 </CommandItem>
               ))}
+            </CommandGroup>
+          )}
+          {inValueMode && (
+            <CommandGroup heading="Value">
+              {(valueItemResults ?? []).map((r) => (
+                <CommandItem
+                  key={r.item_id}
+                  value={r.item_id}
+                  onSelect={() =>
+                    runCommand(() => {
+                      setActiveSectionId("inspector");
+                      setInspectorNavTarget({ itemId: r.item_id });
+                    })
+                  }
+                >
+                  <SearchIcon />
+                  <span>{r.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {inInvMode && (
+            <CommandGroup heading="Inventory Value">
+              <CommandItem
+                value={`inventory-value:${invIgn}`}
+                onSelect={() =>
+                  runCommand(() => {
+                    setActiveSectionId("inventoryValue");
+                    setInventoryValueNavTarget((invIgn ?? "").trim());
+                  })
+                }
+              >
+                <Package2 />
+                <span>View inventory value for &quot;{invIgn}&quot;</span>
+              </CommandItem>
             </CommandGroup>
           )}
           {inTimerMode && (

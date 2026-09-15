@@ -1294,11 +1294,81 @@ reasoning. Total networth is deferred to M6 and is optional.
   `value_inventory`, Tier 1 handlers), then Tier 2 handlers separately.
 
 **4d — UI**
-- [ ] Item inspector panel: paste/select an item, see the modifier breakdown line by line
-- [ ] Inventory value list with unpriced components flagged
-- [ ] Label everything **"sbc valuation"**, never "networth". Numbers will differ from
+- [x] Item inspector panel: paste/select an item, see the modifier breakdown line by line
+- [x] Inventory value list with unpriced components flagged
+- [x] Label everything **"sbc valuation"**, never "networth". Numbers will differ from
       SkyCrypt; the breakdown makes discrepancies inspectable instead of mysterious.
-- [ ] Palette: `value <item>`, `inv <ign>`
+- [x] Palette: `value <item>`, `inv <ign>`
+
+**4d implementation notes:**
+- **Closes M4 (4a-4d) entirely.** Built and shipped without a working Hypixel API key, same
+  account-age-gate blocker as every prior M4 sub-milestone (§10 row 17, re-checked with the user
+  before starting — still not cleared).
+- **Item Inspector's "select a real listing" half is genuinely live, keyless, real data** —
+  `active_bins` is polled without a Hypixel key (only `/skyblock/profiles` needs one). A new
+  `services::auctions::search_active_bins` (fuzzy-matches currently-active BIN listings, sorted
+  cheapest-first) plus `services::valuation::item_stack_from_stored_identity` (reconstructs a
+  partial `nbt::ItemStack` from the already-extracted `item_id`/`count`/`item_name`/
+  `attributes_json` columns `ingest::hypixel::extract_item_identity`, M2a, already stores) let a
+  player select and value a real, currently-live listing end to end — live-CDP-verified against
+  this machine's actual real auction data (a real "Heroic Hyperion" listing priced 19 real
+  enchantments correctly, its real `heroic` reforge correctly landing in `unpriced[]` since it
+  isn't in `config/reforge_stones.json`).
+- **Two real bugs caught this session, neither from a fixture — from actually exercising real
+  stored/live data before trusting the code:**
+  1. `fastnbt::Value`'s `Deserialize` impl has no `visit_u64` override, and serde's own default
+     `visit_u64` unconditionally errors; serde_json calls `visit_u64` for every plain non-negative
+     JSON number. A naive `serde_json::from_str::<HashMap<String, fastnbt::Value>>` on a real
+     `attributes_json` string — which is full of small positive integers
+     (`hot_potato_count`, `rarity_upgrades`, enchant levels) — silently failed and
+     `.unwrap_or_default()` produced an empty map, losing every modifier on the stored-identity
+     path. Caught while writing the first test for `item_stack_from_stored_identity`, before any
+     live verification. Fixed with a hand-written `json_value_to_fastnbt` converter (via
+     `serde_json::Value` first, which has no such gap) rather than relying on `fastnbt::Value`'s
+     own `Deserialize`.
+  2. Live CDP verification against a real, heavily-modified Hyperion listing found gem slot
+     values can be a nested object (`{"uuid": ..., "quality": "PERFECT"}`), not always the plain
+     string 4b's own real fixture happened to show (`"SAPPHIRE_0": "FINE"`) — `price_gemstones`
+     silently skipped these (not even to `unpriced[]`). Fixed with a `gem_quality` helper
+     accepting both real shapes; regression test added using the real structure found.
+- **`ItemValuation` gained `item_label`** (found while planning, before any code was written):
+  `value_inventory` sorts its output by `total`, which would otherwise silently break any attempt
+  to know which item a given valuation is for. Populated from `item.item_name`, falling back to
+  `item.skyblock_id`.
+- **`services/profile.rs`'s `extract_inventory_items`** reads the 6 list-shape containers
+  (`inv_contents`/`inv_armor`/`ender_chest_contents`/`wardrobe_contents`/
+  `personal_vault_contents` under a modern `inventory` wrapper, `talisman_bag` under a separate
+  `bag_contents` wrapper) — **field paths are an unverified guess**, same posture as every other
+  `profiles.data_json` sub-field this module reads (see its own module doc comment); refined
+  during plan review from an initially-flatter guess, but still unconfirmed against a live
+  payload. `backpack_contents`/`storage` (map-shape, `nbt::decode_container_map`) are an
+  explicitly deferred gap, not built this session, confirmed with the user beforehand.
+- **`ProfilePanel.tsx` was refactored**, not just added to: its IGN-resolve/profile-selection
+  logic was extracted into a shared `useIgnResolve` hook (`src/panels/inventoryValue/
+  useIgnResolve.ts`) so `InventoryValuePanel` doesn't duplicate it. Live-CDP-verified that
+  `ProfilePanel` still resolves a real IGN (`Notch`) and shows its own correct "needs a key"
+  messaging identically to before the refactor — not just assumed safe because the diff looked
+  mechanical.
+- **Frontend command verification note**: `pnpm exec tsc --noEmit` is this repo's real type-check
+  command (no `type-check`/`lint` script exists in `package.json`, and this repo uses `pnpm` —
+  confirmed via `pnpm-lock.yaml` being the only lockfile present — not `yarn`/`npm`). An early
+  plan draft referenced `yarn type-check` from a `next/` directory; that was a mistaken
+  cross-reference to an unrelated project's conventions, caught and corrected during plan review
+  before any code was written.
+- **Live CDP verification performed** (per CLAUDE.md's mandated method,
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, sbc.exe's own PID
+  targeted for relaunches rather than a blanket `taskkill` on `msedgewebview2.exe`): pasting a
+  real 4b fixture and seeing its full real breakdown (enchants, recombobulator, hot potato books
+  at the correct ×10 quantity, both real gemstone slot shapes, vanilla-enchant-id entries
+  correctly unpriced); searching and selecting real live `active_bins` listings end to end
+  (confirmed both a bare listing and a heavily-modified one); both palette commands reaching
+  their target panel with the right pre-fill; `Inventory Value`'s IGN flow reaching the same
+  "resolved, needs a key" state `ProfilePanel` already showed pre-refactor; grepped the diff for
+  "networth" — the only occurrence is the sentence explicitly saying this *isn't* one.
+- `compare_upgrade` was widened to `pub(crate)` in 4c but **has no command wrapper this
+  session** — not in this task's dictated UI scope (SPEC.md's own 4d checklist never mentions
+  it), left for M5's AI chat tool layer per the §5 service contract, flagged with
+  `#[allow(dead_code)]` rather than silently built ahead of a real caller.
 
 ### M5 — AI chat
 - [ ] Anthropic client, keychain key, streaming
@@ -1509,7 +1579,7 @@ Still open, defaults apply until you say otherwise:
 | 9 | Project name | `sbc` placeholder |
 | 12 | Custom Minecraft install path (not auto-detected) | **Not yet settable** — no settings field exists; a non-default install location means vanilla icons stay unavailable until this is added |
 | 15 | Unified "asset sources" settings (manual jar path + manual pack path) | **Not yet built** — a manual override matters most as a fallback for a machine `find_hypixel_pack`/`find_minecraft_jar` can't auto-locate (e.g. an unsupported launcher); worth adding now that auto-discovery (#13) is live and its blind spots are known |
-| 17 | Hypixel Developer Dashboard key — 31-day account-age gate on this account | **Still blocked as of 4c's start.** Hypixel requires the requesting account to be at least 31 days old before it will issue a key from the dashboard; checked before starting M4a and re-checked with the user directly before both 4b and 4c — still hadn't cleared each time. M4a (§8) was built as far as possible without one — Mojang resolution and tracked-player persistence are keyless and fully live-verified; the keyed `/skyblock/profiles` fetch and its member-schema parsing are unverified (see the §9 gotcha) until a key exists. 4b (§8) shipped the same way: `nbt.rs`'s decode is grounded in a real third-party item dataset rather than a live payload. 4c (§8) shipped the same way too: `services::valuation`'s *pricing* logic is well-grounded (real local bazaar data from actual polling, queried directly this session), but 4b's deliberately-unresolved "what counts as an empty slot" question is still open, and Tier 2's `ExtraAttributes` key names are entirely unverified recalled knowledge (see 4c's implementation notes). **Re-check this row's status before starting 4d** — the UI layer is where a real player's real inventory would first flow through this whole M4 pipeline end to end, and is the natural point to also revisit the two scope trims 4c made (gemstone slot-unlock cost, the deliberately-small reforge table) if a key is available by then |
+| 17 | Hypixel Developer Dashboard key — 31-day account-age gate on this account | **Still blocked as of M4's close (4d).** Hypixel requires the requesting account to be at least 31 days old before it will issue a key from the dashboard; checked before starting M4a and re-checked with the user directly before 4b, 4c, and 4d — still hadn't cleared each time. Every M4 sub-milestone shipped the same way: as far as possible without a key, with the specific unverified pieces flagged in each one's own implementation notes rather than silently assumed correct. **What's still open when a key does arrive:** (1) `services::profile`'s member-JSON section extractors (skills/slayers/dungeons/collections/HOTM, M4a) and `extract_inventory_items`'s 6 container field paths (M4d) are both schema guesses against the *keyed* `/skyblock/profiles` endpoint specifically — the only parts of M4 that genuinely cannot be exercised without a key, unlike `nbt.rs`'s decode and `services::valuation`'s pricing, both of which *were* live-verified this session against real keyless data (`active_bins`) despite the key gate. (2) 4b's "what counts as an empty slot" question. (3) 4c's two scope trims (gemstone slot-unlock cost, the small reforge table). **Re-check this row before starting M5** — M5's AI chat needs `get_profile`/`get_inventory_value` to actually work for the tool layer to be meaningfully testable end to end, not just schema-plausible |
 
 ---
 

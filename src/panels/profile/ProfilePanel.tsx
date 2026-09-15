@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Info,
   Mountain,
@@ -15,8 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/services/api";
-import { useUiStore } from "@/store/uiStore";
 import { formatAge, formatCount } from "@/panels/bazaar/format";
+import { useIgnResolve } from "@/panels/inventoryValue/useIgnResolve";
 import type {
   CollectionsSummary,
   DungeonsSummary,
@@ -25,8 +24,6 @@ import type {
   SkillsSummary,
   SlayersSummary,
 } from "@/services/bindings";
-
-const SETTINGS_STATUS_KEY = ["settings-status"];
 
 function SectionCard({
   title,
@@ -267,36 +264,22 @@ function ProfileSwitcher({
 }
 
 export function ProfilePanel() {
-  const setSettingsOpen = useUiStore((s) => s.setSettingsOpen);
-  const queryClient = useQueryClient();
-
-  const [ignInput, setIgnInput] = useState("");
-  const [selectedIgn, setSelectedIgn] = useState<string | null>(null);
-  const [selectedProfileName, setSelectedProfileName] = useState<string | null>(null);
-
-  const settingsStatus = useQuery({
-    queryKey: SETTINGS_STATUS_KEY,
-    queryFn: api.getSettingsStatus,
-  });
-  const hasKey = settingsStatus.data?.hypixel_api_key_set ?? false;
-
-  const tracked = useQuery({ queryKey: ["tracked-players"], queryFn: api.listTrackedPlayers });
-
-  const resolved = useQuery({
-    queryKey: ["resolve-player", selectedIgn],
-    queryFn: () => api.resolvePlayer(selectedIgn as string),
-    enabled: selectedIgn !== null,
-  });
-
-  const profiles = useQuery({
-    queryKey: ["list-profiles", selectedIgn],
-    queryFn: () => api.listProfiles(selectedIgn as string),
-    enabled: selectedIgn !== null && hasKey && resolved.data !== null && resolved.data !== undefined,
-  });
-
-  useEffect(() => {
-    setSelectedProfileName(null);
-  }, [selectedIgn]);
+  const {
+    setSettingsOpen,
+    ignInput,
+    setIgnInput,
+    selectedIgn,
+    setSelectedIgn,
+    selectedProfileName,
+    setSelectedProfileName,
+    hasKey,
+    tracked,
+    resolved,
+    profiles,
+    trackMutation,
+    untrackMutation,
+    handleView,
+  } = useIgnResolve();
 
   const summary = useQuery({
     queryKey: ["profile-summary", selectedIgn, selectedProfileName],
@@ -308,27 +291,6 @@ export function ProfilePanel() {
     // needs the same fetch the first one already triggers).
     enabled: selectedIgn !== null && hasKey && profiles.isSuccess && !!profiles.data?.length,
   });
-
-  const trackMutation = useMutation({
-    mutationFn: (ign: string) => api.trackPlayer(ign),
-    onSuccess: (player) => {
-      queryClient.invalidateQueries({ queryKey: ["tracked-players"] });
-      if (player) {
-        setSelectedIgn(player.ign);
-        setIgnInput("");
-      }
-    },
-  });
-
-  const untrackMutation = useMutation({
-    mutationFn: (uuid: string) => api.untrackPlayer(uuid),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tracked-players"] }),
-  });
-
-  function handleView() {
-    const trimmed = ignInput.trim();
-    if (trimmed) setSelectedIgn(trimmed);
-  }
 
   return (
     <div className="flex h-full flex-col">
