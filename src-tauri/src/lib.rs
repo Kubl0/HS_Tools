@@ -1,3 +1,4 @@
+mod ai;
 mod commands;
 mod db;
 mod ingest;
@@ -64,8 +65,18 @@ fn build_specta_builder() -> Builder<tauri::Wry> {
             commands::list_tracked_players,
             commands::track_player,
             commands::untrack_player,
+            commands::set_ai_provider,
+            commands::set_ai_base_url,
+            commands::set_ai_model,
+            commands::set_ai_api_key,
+            commands::clear_ai_api_key,
+            commands::get_ollama_status,
+            commands::stream_ai_chat,
         ])
-        .events(collect_events![ingest::timers::TimerNotification])
+        .events(collect_events![
+            ingest::timers::TimerNotification,
+            ai::provider::AiStreamEvent,
+        ])
 }
 
 fn init_tracing(log_dir: &std::path::Path) -> tracing_appender::non_blocking::WorkerGuard {
@@ -82,6 +93,16 @@ fn init_tracing(log_dir: &std::path::Path) -> tracing_appender::non_blocking::Wo
     registry.init();
 
     guard
+}
+
+/// Regenerates `bindings.ts` without launching the GUI -- the `export_bindings`
+/// test below does the same thing, but `cargo test` doesn't run on this
+/// machine (docs/SPEC.md §9). A temporary `[[bin]]` target calls this
+/// instead; delete that bin target once bindings are regenerated.
+pub fn export_bindings_for_bin() {
+    build_specta_builder()
+        .export(Typescript::default(), "../src/services/bindings.ts")
+        .expect("failed to export typescript bindings");
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

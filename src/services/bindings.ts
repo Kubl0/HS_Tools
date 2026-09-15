@@ -250,10 +250,28 @@ export const commands = {
 	added_at: number | null,
 } | null, string>(__TAURI_INVOKE("track_player", { ign })),
 	untrackPlayer: (uuid: string) => typedError<null, string>(__TAURI_INVOKE("untrack_player", { uuid })),
+	setAiProvider: (provider: string) => typedError<null, string>(__TAURI_INVOKE("set_ai_provider", { provider })),
+	setAiBaseUrl: (baseUrl: string) => typedError<null, string>(__TAURI_INVOKE("set_ai_base_url", { baseUrl })),
+	setAiModel: (model: string) => typedError<null, string>(__TAURI_INVOKE("set_ai_model", { model })),
+	setAiApiKey: (key: string) => typedError<null, string>(__TAURI_INVOKE("set_ai_api_key", { key })),
+	clearAiApiKey: () => typedError<null, string>(__TAURI_INVOKE("clear_ai_api_key")),
+	getOllamaStatus: (baseUrl: string, model: string) => __TAURI_INVOKE<OllamaStatus>("get_ollama_status", { baseUrl, model }),
+	/**
+	 *  Streams one provider turn, emitting `AiStreamEvent`s (text deltas,
+	 *  completed tool calls, done/error) as they arrive. The frontend owns the
+	 *  tool-use loop: on `ToolCallReady` it invokes the real command of that
+	 *  name directly (the same commands this file already exposes -- a tool's
+	 *  name *is* its command name, §5), appends a `ChatTurn::ToolResult`, and
+	 *  calls this again for the next round, up to its own 8-round cap
+	 *  (docs/SPEC.md §6) -- this command only ever performs one provider round
+	 *  trip, it has no loop or cap of its own.
+	 */
+	streamAiChat: (requestId: string, config: ChatConfig, turns: ChatTurn[], tools: AiToolDef[]) => typedError<null, string>(__TAURI_INVOKE("stream_ai_chat", { requestId, config, turns, tools })),
 };
 
 /** Events */
 export const events = {
+	aiStreamEvent: makeEvent<AiStreamEvent>("ai-stream-event"),
 	timerNotification: makeEvent<TimerNotification>("timer-notification"),
 };
 
@@ -278,6 +296,35 @@ export type ActiveBinRef = {
 	 *  trip by `uuid` to fetch the same data this search already read.
 	 */
 	attributes_json: string | null,
+};
+
+export type AiStreamEvent = {
+	request_id: string,
+	kind: AiStreamEventKind,
+};
+
+export type AiStreamEventKind = { type: "text_delta"; text: string } | 
+/**
+ *  Emitted once per tool call, fully accumulated -- not streamed
+ *  argument-by-argument. Both wire formats only make the complete
+ *  arguments known at a block/response boundary (Anthropic:
+ *  `content_block_stop`; OpenAI-compat: `finish_reason`/stream end), and
+ *  tool-call arguments are short JSON, not worth a finer-grained event
+ *  contract for the chip UI this feeds (§8 M5).
+ */
+{ type: "tool_call_ready"; id: string; name: string; 
+/**  JSON-encoded object -- see `ToolCall::arguments_json`. */
+arguments_json: string } | { type: "done"; stop_reason: string } | { type: "error"; message: string };
+
+/**
+ *  One entry of the outgoing tool list -- `ai::tools::list_ai_tools` builds
+ *  these from real service-layer types via `schemars`, never hand-typed.
+ */
+export type AiToolDef = {
+	name: string,
+	description: string,
+	/**  JSON-encoded schema object -- see `ToolCall::arguments_json` for why. */
+	input_schema_json: string,
 };
 
 export type AuctionStats = {
@@ -345,6 +392,24 @@ export type Candle = {
 	volume: number,
 	data_age_seconds: number,
 };
+
+export type ChatConfig = {
+	provider: ProviderKind,
+	base_url: string,
+	model: string,
+	/**  `<= 0` means "use the provider's own default" (see each builder). */
+	max_tokens: number,
+};
+
+/**
+ *  One turn of normalized conversation history, provider-agnostic.
+ *  `build_openai_messages`/`build_anthropic_messages` each reshape this into
+ *  their own wire format -- OpenAI-style: one `role: "tool"` message per
+ *  result; Anthropic: consecutive `ToolResult` turns collapse into a single
+ *  `user` message carrying multiple `tool_result` blocks (the API rejects
+ *  separate messages for those).
+ */
+export type ChatTurn = { kind: "system"; text: string } | { kind: "user"; text: string } | { kind: "assistant"; text: string | null; tool_calls?: ToolCall[] } | { kind: "tool_result"; tool_call_id: string; name: string; content: string; is_error: boolean };
 
 export type CollectionsSummary = {
 	/**
@@ -543,6 +608,17 @@ export type ItemValuation = {
 	data_age_seconds: number,
 };
 
+export type OllamaStatus = {
+	/**
+	 *  `false` when the server itself isn't reachable at `base_url` -- every
+	 *  other field is meaningless in that case.
+	 */
+	running: boolean,
+	installed_models: string[],
+	/**  `None` when `model` isn't in `installed_models` at all (not pulled). */
+	model_supports_tools: boolean | null,
+};
+
 export type PlayerRef = {
 	uuid: string,
 	ign: string,
@@ -594,6 +670,8 @@ export type ProfileSummary = {
 	hotm: HotmSummary | null,
 	data_age_seconds: number,
 };
+
+export type ProviderKind = "ollama" | "open_ai_compat" | "anthropic";
 
 export type RecipeIngredient = {
 	count: number,
@@ -729,6 +807,25 @@ export type SettingsStatus = {
 	 *  Forge panel treats that as "ask the user," not "zero slots."
 	 */
 	forge_slot_count: number,
+	/**
+	 *  `"ollama" | "openai_compat" | "anthropic"` (docs/SPEC.md §6). Defaults
+	 *  to `"ollama"` -- local-first, zero cost, no external network
+	 *  dependency for the AI chat's provider call itself (§10).
+	 */
+	ai_provider: string,
+	/**
+	 *  Meaningless for `"anthropic"` (fixed to api.anthropic.com); the
+	 *  endpoint for `"ollama"` (default `http://localhost:11434`) or
+	 *  `"openai_compat"` (e.g. an OpenRouter base URL).
+	 */
+	ai_base_url: string,
+	/**
+	 *  Model name/tag as the provider expects it (e.g. `"qwen3-coder:30b"`
+	 *  for Ollama). Empty until the user picks one -- never a silent guess.
+	 */
+	ai_model: string,
+	/**  Ignored by Ollama, required by `openai_compat`/`anthropic`. */
+	ai_api_key_set: boolean,
 };
 
 export type SkillXp = {
@@ -832,6 +929,20 @@ export type Timer = {
 export type TimerNotification = {
 	title: string,
 	body: string,
+};
+
+export type ToolCall = {
+	id: string,
+	name: string,
+	/**
+	 *  JSON-encoded object, not `serde_json::Value` -- specta's own
+	 *  `serde_json::Number` mapping always models an `i64`/`u64` arm, which
+	 *  trips its BigInt-export guard (CLAUDE.md's i64-narrowing rule)
+	 *  regardless of whether real arguments ever get that large. Same
+	 *  string-blob-crossing-IPC pattern this codebase already uses for
+	 *  `attributes_json`/`data_json`/`breakdown_json`.
+	 */
+	arguments_json: string,
 };
 
 export type TrackedPlayer = {

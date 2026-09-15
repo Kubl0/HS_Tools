@@ -94,6 +94,12 @@ export const api = {
   valueItemBytes: (itemBytes: string) => unwrap(commands.valueItemBytes(itemBytes)),
   valueItemById: (itemId: string) => unwrap(commands.valueItemById(itemId)),
   valueActiveBin: (listing: ActiveBinRef) => unwrap(commands.valueActiveBin(listing)),
+  setAiProvider: (provider: string) => unwrap(commands.setAiProvider(provider)),
+  setAiBaseUrl: (baseUrl: string) => unwrap(commands.setAiBaseUrl(baseUrl)),
+  setAiModel: (model: string) => unwrap(commands.setAiModel(model)),
+  setAiApiKey: (key: string) => unwrap(commands.setAiApiKey(key)),
+  clearAiApiKey: () => unwrap(commands.clearAiApiKey()),
+  getOllamaStatus: (baseUrl: string, model: string) => commands.getOllamaStatus(baseUrl, model),
 };
 
 export type BazaarInterval = "5m" | "1h" | "1d";

@@ -1,5 +1,6 @@
-use tauri::State;
+use tauri::{AppHandle, State};
 
+use crate::ai::provider::{self, ChatConfig, ChatTurn};
 use crate::db::Db;
 use crate::logs::{self, LogDir};
 use crate::services::auctions;
@@ -63,6 +64,39 @@ pub fn set_quick_forge_level(db: State<'_, Db>, level: i32) -> Result<(), String
 pub fn set_forge_slot_count(db: State<'_, Db>, count: i32) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     settings::set_forge_slot_count(&conn, count).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_ai_provider(db: State<'_, Db>, provider: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    settings::set_ai_provider(&conn, &provider).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_ai_base_url(db: State<'_, Db>, base_url: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    settings::set_ai_base_url(&conn, &base_url).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_ai_model(db: State<'_, Db>, model: String) -> Result<(), String> {
+    let conn = db.0.lock().map_err(|e| e.to_string())?;
+    settings::set_ai_model(&conn, &model).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_ai_api_key(key: String) -> Result<(), String> {
+    settings::set_ai_api_key(&key).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn clear_ai_api_key() -> Result<(), String> {
+    settings::clear_ai_api_key().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -421,4 +455,43 @@ pub async fn track_player(
 pub fn untrack_player(db: State<'_, Db>, uuid: String) -> Result<(), String> {
     let conn = db.0.lock().map_err(|e| e.to_string())?;
     profile::untrack_player(&conn, &uuid).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn get_ollama_status(base_url: String, model: String) -> provider::OllamaStatus {
+    provider::check_ollama_status(&base_url, &model).await
+}
+
+/// Streams one provider turn, emitting `AiStreamEvent`s (text deltas,
+/// completed tool calls, done/error) as they arrive. The frontend owns the
+/// tool-use loop: on `ToolCallReady` it invokes the real command of that
+/// name directly (the same commands this file already exposes -- a tool's
+/// name *is* its command name, §5), appends a `ChatTurn::ToolResult`, and
+/// calls this again for the next round, up to its own 8-round cap
+/// (docs/SPEC.md §6) -- this command only ever performs one provider round
+/// trip, it has no loop or cap of its own.
+#[tauri::command]
+#[specta::specta]
+pub async fn stream_ai_chat(
+    app: AppHandle,
+    request_id: String,
+    config: ChatConfig,
+    turns: Vec<ChatTurn>,
+    tools: Vec<provider::AiToolDef>,
+) -> Result<(), String> {
+    use tauri_specta::Event;
+
+    let mut on_event = |kind: provider::AiStreamEventKind| {
+        let event = provider::AiStreamEvent {
+            request_id: request_id.clone(),
+            kind,
+        };
+        if let Err(e) = event.emit(&app) {
+            tracing::warn!(error = %e, "failed to emit ai-stream event");
+        }
+    };
+    provider::stream_chat(&config, &turns, &tools, &mut on_event)
+        .await
+        .map_err(|e| e.to_string())
 }

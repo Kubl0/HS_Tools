@@ -8,9 +8,22 @@ use crate::db::queries;
 const KEYCHAIN_SERVICE: &str = "dev.sbc.app";
 const HYPIXEL_KEY_USER: &str = "hypixel_api_key";
 const COFLNET_TOKEN_USER: &str = "coflnet_token";
+const AI_API_KEY_USER: &str = "ai_api_key";
 const DEFAULT_IGN_META_KEY: &str = "default_ign";
 const QUICK_FORGE_LEVEL_META_KEY: &str = "quick_forge_level";
 const FORGE_SLOT_COUNT_META_KEY: &str = "forge_slot_count";
+const AI_PROVIDER_META_KEY: &str = "ai_provider";
+const AI_BASE_URL_META_KEY: &str = "ai_base_url";
+const AI_MODEL_META_KEY: &str = "ai_model";
+
+/// Local, zero-cost, no external network dependency by default (docs/SPEC.md
+/// §10 "AI provider default") — Ollama's own OpenAI-compatible endpoint.
+pub const DEFAULT_AI_PROVIDER: &str = "ollama";
+pub const DEFAULT_AI_BASE_URL: &str = "http://localhost:11434";
+/// Suggested, not enforced -- whatever the user actually has pulled locally
+/// is what `ai::provider::check_ollama_status` reports against. Empty means
+/// "not yet chosen," rendered as a picker in the UI, not a silent guess.
+pub const DEFAULT_AI_MODEL: &str = "";
 
 #[derive(Debug, Error)]
 pub enum SettingsError {
@@ -35,6 +48,19 @@ pub struct SettingsStatus {
     /// to 7 — SPEC.md §3.6-adjacent Forge mechanics). `0` if never set; the
     /// Forge panel treats that as "ask the user," not "zero slots."
     pub forge_slot_count: i32,
+    /// `"ollama" | "openai_compat" | "anthropic"` (docs/SPEC.md §6). Defaults
+    /// to `"ollama"` -- local-first, zero cost, no external network
+    /// dependency for the AI chat's provider call itself (§10).
+    pub ai_provider: String,
+    /// Meaningless for `"anthropic"` (fixed to api.anthropic.com); the
+    /// endpoint for `"ollama"` (default `http://localhost:11434`) or
+    /// `"openai_compat"` (e.g. an OpenRouter base URL).
+    pub ai_base_url: String,
+    /// Model name/tag as the provider expects it (e.g. `"qwen3-coder:30b"`
+    /// for Ollama). Empty until the user picks one -- never a silent guess.
+    pub ai_model: String,
+    /// Ignored by Ollama, required by `openai_compat`/`anthropic`.
+    pub ai_api_key_set: bool,
 }
 
 fn entry(user: &str) -> Result<Entry, SettingsError> {
@@ -77,7 +103,46 @@ pub fn get_status(conn: &Connection) -> Result<SettingsStatus, SettingsError> {
         default_ign: queries::get_meta(conn, DEFAULT_IGN_META_KEY)?,
         quick_forge_level: get_meta_i32(conn, QUICK_FORGE_LEVEL_META_KEY)?,
         forge_slot_count: get_meta_i32(conn, FORGE_SLOT_COUNT_META_KEY)?,
+        ai_provider: queries::get_meta(conn, AI_PROVIDER_META_KEY)?
+            .unwrap_or_else(|| DEFAULT_AI_PROVIDER.to_string()),
+        ai_base_url: queries::get_meta(conn, AI_BASE_URL_META_KEY)?
+            .unwrap_or_else(|| DEFAULT_AI_BASE_URL.to_string()),
+        ai_model: queries::get_meta(conn, AI_MODEL_META_KEY)?
+            .unwrap_or_else(|| DEFAULT_AI_MODEL.to_string()),
+        ai_api_key_set: is_set(AI_API_KEY_USER)?,
     })
+}
+
+pub fn set_ai_provider(conn: &Connection, provider: &str) -> Result<(), SettingsError> {
+    queries::set_meta(conn, AI_PROVIDER_META_KEY, provider)?;
+    Ok(())
+}
+
+pub fn set_ai_base_url(conn: &Connection, base_url: &str) -> Result<(), SettingsError> {
+    queries::set_meta(conn, AI_BASE_URL_META_KEY, base_url)?;
+    Ok(())
+}
+
+pub fn set_ai_model(conn: &Connection, model: &str) -> Result<(), SettingsError> {
+    queries::set_meta(conn, AI_MODEL_META_KEY, model)?;
+    Ok(())
+}
+
+pub fn set_ai_api_key(key: &str) -> Result<(), SettingsError> {
+    entry(AI_API_KEY_USER)?.set_password(key)?;
+    Ok(())
+}
+
+pub fn clear_ai_api_key() -> Result<(), SettingsError> {
+    clear(AI_API_KEY_USER)
+}
+
+/// Internal-only accessor (never exposed to the frontend, unlike
+/// `SettingsStatus.ai_api_key_set`) -- same write-only pattern as
+/// `get_hypixel_api_key`. `ai::provider` is the one caller: it attaches this
+/// to outbound `openai_compat`/`anthropic` requests, never to `ollama` ones.
+pub(crate) fn get_ai_api_key() -> Result<Option<String>, SettingsError> {
+    get_value(AI_API_KEY_USER)
 }
 
 pub fn set_hypixel_api_key(key: &str) -> Result<(), SettingsError> {
