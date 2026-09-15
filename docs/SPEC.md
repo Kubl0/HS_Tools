@@ -532,18 +532,76 @@ the AI is instructed to mention it when data is older than 10 minutes.
 
 ## 6. AI chat design (M5)
 
-- Model: `claude-sonnet-4-6` by default, user-configurable.
-- Key stored in OS keychain via Tauri, never in localStorage or a config file.
-- Every service function in §5 is exposed as a tool. Tool schemas generated from the same
-  Rust types where possible.
-- Multi-turn tool loop: send message → model requests tools → execute → append results →
-  repeat until a text response. Cap at 8 tool rounds.
+**Multi-provider, local-first by default** — revised mid-M5 from the original single-provider
+(Anthropic-only) design; see §10 "AI provider default" for the reasoning. Three providers behind
+one `ChatProvider` interface (`src/ai/client.ts`) and one Rust wire-format dispatcher
+(`src-tauri/src/ai/provider.rs`, keyed off `ChatConfig.provider`):
+
+- **`ollama`** (default) — local, zero cost, no external network dependency for the chat feature
+  itself. Talks to Ollama's own OpenAI-compatible endpoint (`<base_url>/v1/chat/completions`,
+  default `base_url` `http://localhost:11434`), no API key. Model is user-chosen from what's
+  actually installed (`ollama pull ...`), never assumed — suggest `qwen3-coder:30b` as the most
+  reliable local tool-calling model in the UI/docs, `gpt-oss:20b` as a lighter alternative for
+  weaker hardware, but the app must work with whatever tool-capable model the user has.
+- **`open_ai_compat`** — same OpenAI-compatible wire format as Ollama, but a configurable
+  `base_url` and a required API key. Bridge option for a machine without a capable local GPU
+  (e.g. OpenRouter, or any other OpenAI-compatible host).
+- **`anthropic`** — native Anthropic Messages API. Opt-in "premium" option, not the default; a
+  fully-real implementation (not a stub — CLAUDE.md's no-half-finished-implementations rule), built
+  against the `claude-api` skill's live-verified request/streaming shapes rather than recalled from
+  training data, just not the path a fresh install steers toward.
+
+Settings: provider choice + `base_url` (defaults to `http://localhost:11434` for `ollama`) +
+optional API key, all in the OS keychain like the Hypixel/Coflnet keys (`ai_provider`/
+`ai_base_url`/`ai_model` in the `meta` table, `ai_api_key` in the keychain — same write-only
+pattern as `get_hypixel_api_key`: `settings::get_ai_api_key` is `pub(crate)`-only, the raw key
+never crosses into the frontend, `ollama` never reads it at all).
+
+**All outbound provider HTTP happens in Rust, never in the webview** (CLAUDE.md rule 2) — the
+`ChatProvider` implementations in `src/ai/client.ts` only shape a `ChatConfig`/`ChatTurn[]`/
+`AiToolDef[]` request and invoke the `stream_ai_chat` Tauri command; Rust performs the real
+`fetch`/SSE parsing per wire format (`ai::provider::stream_openai_compat` for both `ollama` and
+`open_ai_compat`, `ai::provider::stream_anthropic` for `anthropic`) and emits normalized
+`AiStreamEvent`s (`text_delta` / `tool_call_ready` / `done` / `error`) back over Tauri's event
+system, the same mechanism `ingest::timers::TimerNotification` already established.
+
+- **Ollama capability detection is mandatory before a chat send, not optional.** `GET
+  <base_url>/api/tags` (confirmed live against a real Ollama install and against
+  docs.ollama.com before being relied on) returns every installed model's name *and* its
+  `capabilities` array in one call — `"tools"` in that array is what `ollama show <model>`'s own
+  "Capabilities" section reports, and is the one thing that must be true before this app ever
+  hands that model a tool list (CLAUDE.md rule 5's "don't improvise" bar: a model without it will
+  not emit real tool calls, only prose that reads like an answer but was never checked against
+  real data). If Ollama isn't reachable at all, or the selected model lacks `"tools"`, the UI must
+  show an explicit blocked state — never send the request and hope.
+- Every service function in §5 is exposed as a tool (`ai::tools::list_ai_tools`, ~29 tools). Tool
+  *schemas* are generated via `schemars` on small `Params` structs mirroring each command's real
+  parameter list (never hand-typed JSON Schema) — field names `camelCase` to match Tauri's own IPC
+  argument convention, confirmed against this project's generated `bindings.ts`, not assumed. Tool
+  *execution* has no separate registry: a tool's name is literally the real `#[tauri::command]`'s
+  name, so the frontend's tool-use loop just invokes that command directly with the model's raw
+  JSON arguments — the same commands every other panel already calls. Arbitrary-JSON fields
+  (`ToolCall.arguments_json`, `AiToolDef.input_schema_json`) cross IPC as JSON-encoded strings, not
+  `serde_json::Value` directly — specta's own `serde_json::Number` mapping always models an
+  `i64`/`u64` arm, which trips its BigInt-export guard (CLAUDE.md's i64-narrowing rule) regardless
+  of whether real values ever get that large; same string-blob-crossing-IPC pattern this codebase
+  already uses for `attributes_json`/`data_json`/`breakdown_json`.
+- Multi-turn tool loop (owned by whatever calls `streamChat` — the chat panel, per-round): send
+  message → model requests tools → execute → append results → repeat until a text-only response.
+  Cap at 8 tool rounds. `stream_ai_chat` performs exactly one provider round trip and returns —
+  it has no loop or cap of its own, and a tool execution failure becomes a `ChatTurn::ToolResult`
+  with `is_error: true` fed back to the model, never an exception that aborts the conversation.
 - System prompt must state:
   - Numbers come only from tool results; never estimate prices from memory.
-  - Always report data age when stale.
+  - Always report data age when stale (`data_age_seconds` over 10 minutes).
   - For subjective/contested questions, present the disagreement rather than one confident
     answer.
-  - Guide content is community opinion with a date; flag content predating recent updates.
+  - Guide content is community opinion with a date; flag content predating recent updates (M6,
+    once `search_guides` exists).
+  - **Always call `list_external_tools` before answering anything an embedded panel owns**
+    (mutations, greenhouse layouts) and redirect instead of improvising (§0 rule 5). Mandatory
+    test: ask the chat a greenhouse/mutation question and confirm it redirects — see the M5
+    implementation notes for a real run of this.
 - Chat panel renders tool calls as collapsible chips so the user can see what was queried.
 - Persist conversations in SQLite; allow "attach current profile as context".
 
@@ -1539,20 +1597,298 @@ reasoning. Total networth is deferred to M6 and is optional.
   `#[allow(dead_code)]` rather than silently built ahead of a real caller.
 
 ### M5 — AI chat
-- [ ] Anthropic client, keychain key, streaming
-- [ ] Tool schemas 1:1 with §5 services
-- [ ] `list_external_tools` tool per §0 rule 5 — returns each embedded panel's name, what
-      it covers, and when to send the user there. System prompt must instruct redirection
-      over improvisation for anything these panels own (mutations, greenhouse layouts).
-      Test it: ask the chat a greenhouse question and confirm it points at the panel
-      instead of inventing mechanics.
-- [ ] Timer creation from chat: "remind me in 40 minutes" → `create_timer`
-- [ ] Tool-use loop, 8-round cap, error results surfaced as tool errors not exceptions
-- [ ] System prompt per §6
-- [ ] Chat panel: streaming, collapsible tool chips, conversation history
-- [ ] "Attach my profile" context toggle
 
-### M6 — Knowledge & polish
+Split into 5a (backend: provider clients, tool schemas, streaming plumbing), 5b (chat panel UI),
+5c (persistence + full live-CDP verification pass), matching the plumbing/engine/UI shape M4
+used. 5a closed first; 5b (the panel itself) and 5c (persistence + verification) ended up done
+together in one later session rather than as two separate passes — the panel and its persistence
+were small enough, and coupled enough (chip rendering needs the same turn shape persistence
+stores), that splitting them further wasn't worth it. **M5 is now closed.**
+
+**5a — provider clients, tool schemas, streaming**
+- [x] Multi-provider client (revised from the original Anthropic-only design mid-milestone —
+      see §10 #18), keychain key, streaming. `src-tauri/src/ai/provider.rs` (Ollama/OpenAI-compat
+      wire format + native Anthropic, both over real streaming SSE) + `src/ai/client.ts`
+      (`ChatProvider` interface, `OllamaProvider`/`OpenAiCompatProvider`/`AnthropicProvider`)
+- [x] Tool schemas 1:1 with §5 services — `ai::tools::list_ai_tools`, 29 tools, schemas derived
+      via `schemars` on real param-shaped structs, never hand-typed JSON Schema
+- [x] `list_external_tools` tool per §0 rule 5 — returns each embedded panel's name, what
+      it covers, and when to send the user there. System prompt instructs redirection
+      over improvisation for anything these panels own (mutations, greenhouse layouts).
+      **Tested for real**: a 20-question live pass against a real local Ollama model asked two
+      greenhouse/mutation questions and both correctly called `list_external_tools` and redirected
+      instead of inventing mechanics — see implementation notes below for the full run.
+- [x] Ollama capability detection (`ai::provider::check_ollama_status`, `GET /api/tags`) — not in
+      the original checklist, added because CLAUDE.md rule 5's "don't improvise" bar demands it:
+      a model without the `"tools"` capability will never emit a real tool call. Confirmed live
+      against a real Ollama install and against docs.ollama.com before being relied on.
+- [x] Timer creation from chat: "remind me in 40 minutes" → `create_timer`. The tool schema exists
+      and the reliability pass below shows the model forming a correct `create_timer` call
+      (`duration_secs: 2400, notify: true`) unprompted from "Przypomnij mi za 40 minut o farmie" —
+      end-to-end execution waited for 5b/5c's real panel; **now live-verified for real** (5c
+      notes): "Ustaw timer na 5 minut z etykieta 'test czatu'" from the actual chat drawer created
+      a real timer, confirmed counting down in the real Timers panel.
+- [x] Tool-use loop, 8-round cap, error results surfaced as tool errors not exceptions —
+      `src/ai/chatLoop.ts` (`runChatTurn`), built ahead of the chat panel itself as an
+      engine-before-UI pass (this project's own M2-era "plumbing/engine/UI" shape). Owns the
+      round loop per §6: call → collect `ToolCallReady` events → execute each against the real
+      `commands.*` the tool's name names (`TOOL_DISPATCH`, 29 entries, 1:1 with
+      `ai::tools::list_ai_tools`) → append `ToolResult` turns → repeat. A dispatch miss (unknown
+      tool name), invalid JSON args, a typed `{status:"error"}` result, or a thrown exception
+      (e.g. IPC failure) all become `is_error: true` tool results fed back to the model — nothing
+      here can throw out of the loop. Hitting round 8 still under a tool request executes that
+      round's tools, then forces one guaranteed closing round with `tools: []` rather than
+      cutting the turn off on a raw tool result — an empty tools list makes `ai::provider` omit
+      the `tools` field from the wire request entirely, so neither API shape can return a tool
+      call when it wasn't offered any, and the model must answer from what it already has. A
+      turn is therefore always either a normal no-tool-calls round or 8 tool rounds + that
+      forced closing round — never one that ends mid-tool-call with no prose (caught in review:
+      the first version of this loop did exactly that, returning `finalText: ""` at the cap
+      instead of giving the model a chance to summarize; fixed before this was reported done, so
+      5c's UI does not need to special-case a "turn ended without text" state). `hitRoundCap:
+      true` on the result marks that the closing round was used, purely informational for the
+      UI — `finalText` is still real prose in the normal case. `roundsUsed` can be
+      `maxRounds + 1` in that case.
+      **5c clarification, decided before that panel was built:** the loop architecture now
+      *guarantees* a real answer attempt every turn (the forced closing round above), so an
+      empty `finalText` is no longer the expected shape of "hit the round cap" — but the chat
+      panel must still render a plain fallback ("model nie zwrócił odpowiedzi, spróbuj ponownie"
+      / "the model didn't return a response, try again") whenever `finalText` comes back empty,
+      for *any* reason, rather than a blank bubble or a silent drop. This is deliberately **one
+      ordinary case, not a special architectural state**: the same empty-text check covers a
+      model that produces nothing even under the forced closing round, a provider hiccup that
+      isn't already carried as `providerError`, or any other future cause — the panel does not
+      branch on *why* `finalText` is empty, only on whether it is. `hitRoundCap` stays a
+      separate, orthogonal signal (an informational badge/note — "reached the tool-call limit,
+      answered with what was available" — shown whenever true, independent of whether the text
+      itself is present or empty), not the trigger for the fallback.
+      **Not live-tested end-to-end** — tool execution goes through real Tauri IPC (`commands.*`),
+      which needs the actual running app per CLAUDE.md's CDP rule; that verification waits for
+      the real chat panel. `tsc --noEmit` passes; loop mechanics were reasoned through by hand,
+      not exercised against a live model this round.
+- [x] Numeric validator — `src/ai/numericValidator.ts` (`findUngroundedNumbers`), wired into
+      `chatLoop.ts` at the same point the `Done` event resolves into a final text answer (not a
+      new call site). Soft safety net per CLAUDE.md rule 1, not a blocker: extracts number-like
+      tokens (English/Polish magnitude suffixes — k/M/b, tys/mln/mld) from the model's final
+      answer and flags any that don't match, within tolerance, a number from this turn's
+      successful tool results, the user's own message text, or (once 5c's "attach profile"
+      toggle exists) attached profile context — three allowed sources, all additive, none
+      consumed by a match. Tolerance is asymmetric on purpose: 5% for a token that looks
+      hand-rounded (has a magnitude suffix and ≤3 significant digits, e.g. "5M"), 0.5% for a
+      precise comma-grouped figure — a model saying "≈5.2M" for a tool result of 5,234,110 should
+      not flag, a model saying "12 milionów" against a 5.1M source should. Bare integers under
+      1000 with no suffix/grouping are skipped outright (generic small counts, not economic
+      claims), and bare 4-digit numbers in the 1900–2100 range are treated as calendar years, not
+      coin amounts — both are stated, deliberate false-positive guards, not coverage gaps.
+      Produces structured `NumberFlag[]` (value + text offsets) only — renders nothing; the
+      actual UI badge is the real chat panel's job. Verified with 9 synthetic cases (grounded
+      exact/rounded/Polish-worded numbers, a fabricated price, a user-repeated number, profile
+      context as a source, and the date/percent/small-int/calendar-year false-positive guards)
+      run via `node --experimental-strip-types` against the real module — this project's own
+      established "prove it works when there's no test runner" pattern (§9), applied to TS since
+      there still isn't a JS test runner in `package.json`.
+- [x] System prompt per §6 — `src/ai/systemPrompt.ts` (`buildSystemPrompt`), now a real shared
+      module (5a's version was inline in a disposable harness, deleted with it). Carries all of
+      §6's required points (tool-only numbers, stale-data reporting, show-disagreement, dated
+      guide opinion, `list_external_tools` redirection) plus a new paragraph, "FINISH WHAT YOU
+      START", added specifically to close the one 5a reliability-test miss: a model that reasoned
+      in text about needing to check the market before judging a price, but never emitted the
+      tool call. **Re-tested for real**, not assumed fixed: a disposable `[[bin]]`
+      (`src/bin/verify_prompt.rs`, same §9 temp-bin convention as 5a — `ai` flipped to `pub mod`
+      for its duration, reverted after — deleted after the run) sent the exact failing question
+      ("is 200M coins a good price for Necron's Handle") through real local Ollama
+      (`qwen2.5:7b`, the same model 5a used) with the new prompt, 4 times in a row. **Result:
+      4/4 now emit a real tool call** (`get_sale_history`/`get_bazaar_history`/`search_bazaar`,
+      varying — tool *choice* still isn't perfectly consistent, but the announced-and-stopped
+      failure mode did not recur once). Not a large-sample guarantee against regressing on other
+      questions, but a direct fix confirmed on the exact case that failed.
+- [x] Chat panel: streaming, collapsible tool chips, conversation history — deferred to 5c by
+      design this round (not an oversight — see the note above each of the three items above
+      about producing structured data, not rendering); **built and live-verified in 5c**, see
+      that section below.
+- [x] "Attach my profile" context toggle — deferred to 5c; `chatLoop.ts`/`numericValidator.ts`
+      already accepted `profileContextText` as a third allowed source so the panel work only
+      needed to populate and pass it through, not change the engine. **Built in 5c** — see that
+      section for what was and wasn't verified live (no Hypixel API key on this dev machine).
+
+**5a implementation notes:**
+- **Provider architecture pivot, mid-session.** The milestone started from §6's original
+  Anthropic-only design (client scaffolding, tool-schema generation via `schemars`, and streaming
+  SSE parsing were built against it first, using the `claude-api` skill's live-verified request/
+  event shapes) before being redirected to the multi-provider, local-default design in §10 #18.
+  The Anthropic-specific work wasn't wasted — `ai::provider::stream_anthropic` is the real,
+  fully-implemented native-format path, just no longer the default.
+- **Every outbound provider HTTP call happens in Rust, confirmed deliberately, not by default.**
+  Asked directly whether `ai/client.ts`'s providers should call providers' HTTP endpoints straight
+  from the webview (simpler, common in Ollama-desktop-app patterns) or proxy through Rust; kept in
+  Rust to preserve the existing "secrets are write-only, never read back to the frontend"
+  precedent `settings.rs` already established for the Hypixel/Coflnet keys, and to keep rule 2
+  literal. Cost: `ai::provider` has to normalize two distinct wire formats (OpenAI-compat and
+  Anthropic-native) into one `AiStreamEventKind` stream itself, rather than delegating that to a
+  TS-side per-provider class.
+- **`serde_json::Value` cannot cross specta's IPC boundary as-is.** `schemars`-generated tool
+  schemas and model-produced tool-call arguments are both arbitrary JSON; a first attempt exposing
+  them as `serde_json::Value` fields failed bindings export (`AiStreamEventKind` / `AiToolDef` /
+  `ToolCall`) with specta's BigInt-export guard (CLAUDE.md's i64-narrowing rule) — specta's own
+  built-in `serde_json::Number` mapping always models an `i64`/`u64` arm internally, regardless of
+  whether real values ever reach that magnitude. Fixed by carrying them as JSON-encoded `String`
+  fields (`arguments_json`/`input_schema_json`) instead — the same string-blob-crossing-IPC pattern
+  this codebase already uses for `attributes_json`/`data_json`/`breakdown_json`, not a new one.
+- **`stream_chat` takes an `on_event` callback, not an `AppHandle`, by design.** The natural first
+  draft had `ai::provider::stream_chat` emit `AiStreamEvent`s directly via a Tauri `AppHandle`
+  (mirroring `ingest::timers::TimerNotification`) — but that makes it uncallable outside a running
+  Tauri app, unlike every other service function in this codebase. Refactored to take
+  `&mut (dyn FnMut(AiStreamEventKind) + Send)` instead; `commands::stream_ai_chat` is now the only
+  place that turns those callbacks into real `AiStreamEvent`s. This is what let the mandatory
+  reliability test below run as a disposable `[[bin]]` against real Ollama + real `sbc.db` data,
+  the same "temp bin exercises real logic when the GUI/`cargo test` aren't available" pattern
+  M4b-d already established (docs/SPEC.md §9) — `ai`/`db`/`services` were temporarily flipped to
+  `pub mod` for that bin's duration and reverted once it was deleted.
+- **§5's `search_items`/`get_item`/`get_craft_cost`/`compare_craft_vs_buy` were never built as
+  separate functions** (same gap M2's own notes already recorded) — their AI tools reuse
+  `search_recipe_items`/`get_recipe_tree` instead, same precedent, not a new trim.
+- **`compare_upgrade` finally got its command wrapper** (flagged as missing since 4d) — plus a new
+  `compare_upgrade_active_bins` service wrapper, since the AI (and any real caller) only ever has
+  two `ActiveBinRef`s from a prior `search_active_bins` call, never a raw `nbt::ItemStack`.
+- **`list_external_tools`'s config is a separate file from `src/panels/external/externalTools.ts`
+  (M3b)**, not a shared source — confirmed as the right call rather than an oversight: the
+  frontend one needs `url`/`command`/`panelId` for routing, the new
+  `src-tauri/config/external_tools.json` needs a model-facing `covers`/`when_to_use` description.
+  Kept in sync by hand; noted in both files' doc comments.
+- **cargo clean was required mid-session** — the dev machine's D: drive was at 100% full (184MB
+  free out of 682GB) partway through, and a build failed on `Za mało miejsca na dysku` (out of
+  disk space) while archiving, not a code error. `cargo clean` freed 35GB from a stale `target/`
+  (11GB), unblocking the rebuild. The drive being otherwise nearly full is a machine-wide issue
+  flagged to the user, not something this session tried to fix beyond its own build cache.
+- **Mandatory reliability test, run for real** (not skipped, not simulated): 20 real questions
+  (mix of Polish/English, matching how the app's actual user talks to it) against this machine's
+  actual installed Ollama (`qwen2.5:7b` — the strongest tool-capable model actually pulled here;
+  `qwen3-coder:30b`/`gpt-oss:20b`, this doc's suggested defaults, were not pulled this session,
+  flagged rather than silently substituted without saying so), through the real `ai::provider`
+  streaming path and real `ai::tools::list_ai_tools` schemas, executing tool calls against a real
+  **copy** of this machine's own `sbc.db` (real bazaar/recipe/forge data; a copy, not the live
+  file, so nothing in the test could corrupt real app state — `create_timer`/`cancel_timer` calls
+  were logged but deliberately not executed by the harness for the same reason). Capability
+  confirmed first (`check_ollama_status` reported `model_supports_tools: true`).
+  **Result: 18/20 (90%) triggered at least one tool call.** Breakdown: 15 straightforward
+  quantitative/factual questions (bazaar prices, recipes, forge profits, auction stats, calendar,
+  wiki search) all correctly called a tool, generally the expected one (one used `get_sale_history`
+  where `get_auction_stats` would have been the sharper choice for an "average price" question —
+  a reasonable-but-imperfect pick, not a miss); both `create_timer`/`cancel_timer` control
+  questions formed well-shaped calls; **both mutation/greenhouse questions correctly called
+  `list_external_tools` and redirected** (the mandatory M5 test case); a bare arithmetic control
+  question ("2+2") correctly triggered no tool call at all, showing the model isn't
+  over-triggering. **The one clear miss**: a subjective price-comparison question ("is 200M coins
+  a good price for Necron's Handle") — the model reasoned in *text* about needing to check the
+  market first but never actually emitted the tool call, despite the system prompt's explicit
+  instruction to gather data before judging on exactly this kind of question. This is a real
+  reliability gap worth carrying into 5b's prompt tuning, not one this session tried to paper
+  over. Full per-question transcript was reviewed by hand before reporting this number; the test
+  harness and its DB copy were deleted after the run per the temp-bin convention.
+
+**5c — chat panel, persistence, full live-CDP verification**
+- [x] Chat panel: streaming text, collapsible tool-call chips (name + args + truncated result),
+      conversation history persisted in SQLite — `src/panels/chat/` (`ChatDrawer.tsx`,
+      `useChatSession.ts`, `ToolCallChip.tsx`, `profileContext.ts`), a persistent docked drawer
+      per the M3.5 Stage 1 decision (§8 M3.5 notes), toggled from a new bottom-of-sidebar "AI
+      Chat" button (`Sidebar.tsx`), not its own section. `chatLoop.runChatTurn` gained an
+      additive, optional `liveHandlers` field (`RunChatTurnLiveHandlers`: `onRoundStart`/
+      `onTextDelta`/`onToolCallStart`/`onToolCallDone`) so the panel gets live streaming text and
+      chip state as a turn runs, not just the aggregated result once it's done — 5a's engine had
+      no such hook (by design, "producing structured data, not rendering"), and this was the one
+      addition needed to that file rather than a rendering-only change.
+      - Persistence: new migration `0015_chat_history.sql` (`chat_conversations`,
+        `chat_messages` — one row per `ChatTurn`, verbatim as JSON, same string-crosses-the-
+        boundary convention as `arguments_json` et al., applied here to SQLite instead of IPC),
+        `services::chat` (create/list/get/append/delete, unit-tested — see below), 5 new
+        commands (`create_chat_conversation`/`list_chat_conversations`/`get_chat_conversation`/
+        `append_chat_turns`/`delete_chat_conversation`). Conversation/message ids are `i32` at
+        every public boundary (service functions and commands alike), narrowed from SQLite's
+        native `i64` rowid only inside `queries.rs` — the same pattern `timers.rs` already
+        established, followed here rather than re-derived, and required by CLAUDE.md's
+        i64-narrowing rule regardless (a first pass leaking `i64` through `services::chat`'s own
+        signatures was caught before this was reported done).
+      - System prompt turns are **not** persisted — `useChatSession.ts` re-derives
+        `buildSystemPrompt()` (and the profile-context turn, when attached) fresh on every send,
+        so `chat_messages` only ever holds `User`/`Assistant`/`ToolResult` turns. Reloading a
+        conversation (`groupPersistedTurns`) reconstructs one "cycle" (user bubble → tool chips →
+        closing assistant bubble) per user turn by walking that stored sequence — verified live to
+        round-trip byte-for-byte (see below).
+- [x] "Attach my profile as context" toggle — a checkbox in the drawer's footer. When on, the
+      current send fetches `get_profile(default_ign, null)` and (a) prepends the compact text
+      `profileContext.ts`'s `buildProfileContextText` builds as a second `ChatTurn::System` turn
+      (so the model has it without needing to call `get_profile` itself) and (b) passes the same
+      text through as `profileContextText`, the validator's third allowed source per 5a. A failed
+      profile fetch (no key, player not resolvable, etc.) is swallowed, not fatal — the send goes
+      out without the attachment rather than blocking the whole message.
+- [x] Empty-`finalText` fallback UI per the 5a note above — `useChatSession.ts` computes one
+      `isEmpty = !providerError && finalText.trim() === ""` and `ChatDrawer.tsx`'s `FallbackBubble`
+      renders on that alone, with no separate branch for *why* it's empty; `hitRoundCap` renders
+      as an independent badge regardless of whether text is present. A genuine `providerError`
+      still gets its own distinct error bubble (the real reason is more useful there than the
+      generic fallback text) rather than being folded into the same case.
+- [x] End-to-end live-CDP verification against the real running app — **all four mandatory cases
+      passed for real**, driven via a small reusable CDP harness
+      (`cdp.mjs`: `Runtime.evaluate`/real `Input.dispatchMouseEvent`+`Input.insertText`/
+      `Page.captureScreenshot`, this session's scratch dir), against real local Ollama
+      (`qwen2.5:7b`, the only tool-capable model actually pulled here, same as 5a) and real
+      `sbc.db`:
+      1. **Normal tool-calling conversation**: "Jaka jest teraz cena sprzedazy Enchanted Diamond
+         na bazaarze?" → real `get_bazaar_product` call (chip showed real arguments/result,
+         collapsed and expandable), real streamed answer correctly reporting the bazaar sell
+         price *and* the ~29s data age per the system prompt's staleness rule.
+      2. **Greenhouse/mutation redirect**: a crop-mutation question → real `list_external_tools`
+         call, answer correctly pointed at the Sky Mutations panel instead of improvising
+         mechanics — the mandatory §6 test case, reconfirmed against the real chat panel (5a only
+         had this against a disposable harness).
+      3. **Numeric validator trigger**: hit organically, not forced — a question asking for a
+         6-months-ago Hyperion price (data no tool provides) made `qwen2.5:7b` fabricate two
+         numbers (partly garbled into a non-answer in Chinese, a real small-local-model failure
+         mode, not this session's bug); both were correctly flagged and rendered as amber
+         "⚠ unverified" badges in the final bubble.
+      4. **Timer from chat**: "Ustaw timer na 5 minut z etykieta 'test czatu' i wlacz
+         powiadomienie." → real `create_timer` call (chip showed the real new row, id 23), and
+         the new timer was independently confirmed counting down in the real Timers panel — a
+         different panel than the one driving it, the cross-layer check that matters here.
+
+      Additionally verified: a full app restart round-trip of persistence (new chat → past
+      conversation reopened from the history list → identical user bubble/chip/answer re-rendered
+      from `chat_messages`, confirmed against `sqlite3` directly, not just the UI); the
+      Ollama-capability-check blocked state (`ai_model` unset → explicit banner, no request sent);
+      the Settings dialog's new AI section end-to-end (provider/base-URL/model saved, "Check
+      Ollama status" reporting real installed models and tool-calling support). Test conversations
+      and the test timer were deleted afterward so this didn't leave debris in the user's real
+      app state.
+
+      **Not verified live**: the "attach profile" happy path (a model actually answering from
+      attached profile numbers) — this dev machine has no Hypixel API key configured (a
+      pre-existing gap, same one flagged since M4a's own notes, §9), so `get_profile` always
+      returns `"no Hypixel API key configured"` here. What *was* confirmed: the failure is caught
+      and doesn't block the send (real error observed, real graceful fallback), and
+      `buildProfileContextText` produces correct output against a synthetic-but-real-shaped
+      `ProfileSummary` (verified via a direct dynamic-import call into the real compiled module,
+      not a reimplementation). The full path needs a real key to close out. The empty-`finalText`
+      fallback bubble was also not observed live this session (`qwen2.5:7b` never returned
+      literally nothing, even on its worst-quality answer) and wasn't forced synthetically either
+      — it rests on the code path being simple, type-checked, and directly following from
+      5a's already-verified `hitRoundCap`/`finalText` contract, not on a live repro.
+
+**5c implementation notes:**
+- `cargo build --lib` and `cargo clippy --all-targets -- -D warnings` both clean throughout.
+  `cargo test` is still broken on this machine (§9) — `services::chat`'s new unit tests were
+  instead exercised the established way: a temporary `[[bin]]`
+  (`src-tauri/src/bin/verify_chat.rs`, `ai`/`db`/`services` flipped to `pub mod` for its duration
+  and reverted after) ran the exact same create/list/append/get/delete sequence against a real
+  temp-file SQLite DB via `db::init` (not `open_test_db`, which is `#[cfg(test)]`-gated and so
+  invisible to a plain bin) — all assertions passed, then the bin was deleted.
+- `npx tsc --noEmit` clean, both against a hand-written `bindings.ts` addition (this project's
+  established "hand-write first, verify byte-for-byte after a real regen" pattern, §9) and again
+  after a real `pnpm tauri dev` run regenerated it for real — the two matched.
+- `RunChatTurnLiveHandlers` is additive-only: every field optional, and `runChatTurn`'s return
+  value/behavior is unchanged whether or not it's passed. Chosen over having the panel re-derive
+  progress from polling or from a second event channel, since the engine already has exactly the
+  right moments (round start, each delta, each tool call ready/done) and threading them through
+  one extra parameter is simpler than duplicating that sequencing in the UI layer.
 - [ ] `guides` + `guide_chunks`, sqlite-vec, embedding pipeline
 - [ ] `ingest <url>` flow with manual date/trust prompts
 - [ ] `search_guides` tool + provenance badges in chat
@@ -1742,6 +2078,7 @@ Settled:
 | 14 | Is a Hypixel-pack icon tier worth the complexity? | **Yes, confirmed by measurement** — 836 of 4087 non-skull items improve (16 net-new, 820 upgraded from a mismatched vanilla icon to the real one), against real NEU-REPO data, a real pack snapshot, and a real vanilla jar. See §3.6 |
 | 13 | Hypixel-pack auto-discovery on a real machine | **Wired**, `find_hypixel_pack`: vanilla `server-resource-packs` first (unconfirmed populated, see §9), then Lunar Client's per-profile `downloads/` cache (confirmed against a real install via its `log.json` audit log). Re-discovered fresh every NEU-REPO sync — no separate polling mechanism needed. An item already resolved via a worse tier before the pack was found **is** revisited once the pack's on-disk signature changes (`501a3e7`) — see §3.6/§9 |
 | 16 | M3.5 Stage 2 shell decisions | **Sidebar, one section full-window at a time** (VS Code/Discord-style), replacing the M0 always-visible `react-resizable-panels` grid entirely at the top level. **Mount strategy: hybrid** — every section unmounts on switch-away except webview-backed ones (Sky Mutations et al.), which stay mounted and are merely hidden via CSS so the embedded iframe and its own back/forward stack survive. **Split-view scoped to exactly two pairs**, both "an economy panel + the live bazaar price it's computed from": Recipes+Bazaar and Forge+Bazaar, via a shared `BazaarDetailPane` component, wired through each panel's *existing* expand-toggle interaction rather than a new click target. **Panel-layout persistence removed** (`get_panel_layout`/`set_panel_layout`) — it only ever persisted the outer grid's flex weights, which no longer exists. **Theme: committed dark-only**, gold = coin/value, cyan = data freshness, gain/loss kept as separate semantic tokens, Geist Mono added for tabular numerics. **M5 chat: persistent docked drawer** (not built yet — M5 doesn't exist; this only fixes where it will live) |
+| 18 | AI provider default (M5) | **Local Ollama by default, not Anthropic** — revised mid-M5 after the original single-provider design was already scaffolded. Reasoning: rule 2 (local-first) and rule 6 (read-only, ToS-safe, no hosted backend) both lean toward the app's core loop costing the user nothing and depending on no external service by default; an AI chat feature is the one part of this app that *needs* an LLM API, but it doesn't need a *paid cloud* one to be useful, and gating the whole feature behind an API key the user has to pay for undercuts "local-first" for anyone who just wants to try it. Three providers behind one `ChatProvider` interface instead: **`ollama`** (default, zero cost, no key) — Ollama's own OpenAI-compatible endpoint, `qwen3-coder:30b` suggested as the most reliable local tool-calling model, `gpt-oss:20b` for weaker hardware, but the app works with whatever tool-capable model the user has (capability checked live via `GET /api/tags`'s `capabilities` array, never assumed). **`open_ai_compat`** — same wire format, configurable `base_url` + key, a bridge for OpenRouter or any other OpenAI-compatible host on a machine without a capable local GPU. **`anthropic`** — native Messages API, fully implemented (not a stub), kept as an opt-in "premium" path rather than the default. All three still funnel through Rust for the actual HTTP/SSE (rule 2: never from the webview) — only the wire-format-shaping and default `base_url` differ per provider. **Real measurement, not assumed:** a 20-question reliability pass against a real local `qwen2.5:7b` (the strongest tool-capable model actually installed on the dev machine — `qwen3-coder:30b`/`gpt-oss:20b` were not pulled this session) through the real tool-use path scored 18/20 (90%) triggering a tool call, including both mandatory greenhouse/mutation questions correctly redirecting via `list_external_tools`; the one clear miss was a subjective price-comparison question where the model reasoned in text about needing to check the market but never emitted the tool call — see the M5 implementation notes for the full transcript-level breakdown. See §6 for the full design. |
 | 19 | Icon audit findings — act on them, or file for later? | **Acted on immediately** (`docs/ICON_FIX_KICKOFF.md`, same session as the diagnostic report): the `ItemModel` prefix bug was one small, well-localized, high-confidence fix (227 items, reuses existing resolution code, verified byte-for-byte against real data) rather than a speculative redesign, so it shipped the same session instead of sitting in a findings doc. See §3.6's "`ItemModel` prefix bug, found and fixed" note and `docs/ICON_AUDIT_FINDINGS.md`/`docs/ICON_FIX_KICKOFF.md` for the full trail. The three items the audit explicitly left out of scope (§10 unaffected: 229 `minecraft:skull` NPC/mob rows, ~81 vanilla color-variant blocks, leather-armor dye tinting) are still open — nothing here resolves those. |
 
 Still open, defaults apply until you say otherwise:
