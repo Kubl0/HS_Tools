@@ -292,18 +292,34 @@ Three tiers, tried in this order, each falling through to the next — all resol
    `titanium_drill_dr_x555`'s two real layers (head + handle, by the pack's own name, bypassing
    the id mismatch) produces a coherent combined drill icon, matching what the code's
    `resolve_hypixel_pack_png` does. See the new §9 gotcha on this id-mapping gap.
-   **Known gap, not yet solved:** the backfill only ever visits items with no `item_icons` row
-   yet (see `queries::items_missing_icons`). An item already resolved via the vanilla tier
-   before the pack was found (or before the pack added coverage for it) stays on that vanilla
-   icon forever — there's no mechanism that revisits an already-`ready` row when a *better*
-   source later becomes available. Solving this would mean tracking which pack version/hash
-   resolved each row and re-checking rows whose stored version is stale; not built.
+   **Gap closed** (commit `501a3e7`, pre-M4): items with no `item_icons` row yet are always
+   visited (`queries::items_missing_icons`), and rows already resolved at a worse tier
+   (`source = 'vanilla'` or `status = 'unavailable'`) are revisited too, via
+   `queries::items_below_best_tier` — but only when the Hypixel pack's or vanilla jar's own
+   on-disk signature (path+size+mtime, see `resource_signature`) has changed since the last
+   backfill, not on every sync (which would re-resolve thousands of permanently-stuck rows
+   forever) and not on a per-item retry counter (which would still have to re-run resolution
+   to know if anything changed). A code-only change to the resolver itself (no pack/jar file
+   changed) does **not** retrigger this gate — an already-`ready` `vanilla`-sourced row stays
+   on its cached result until the pack/jar changes for an unrelated reason, or the row is
+   manually cleared from `item_icons`.
 3. **Vanilla items** (`itemid` like `"minecraft:redstone"`): the texture is extracted from the
    *user's own* Minecraft client jar (`assets/minecraft/textures/item/<name>.png`, falling back
-   to `.../block/<name>.png`), found via the default per-OS install location. Nothing
-   Mojang-derived is bundled in this repo or fetched from a third party — it only ever reads
-   assets the user already holds a license to. No local install found → vanilla icons stay
-   unavailable; there's no bundled fallback sprite set (see §10 #11).
+   to `.../block/<name>.png`), found via the default per-OS install location. **Post-M4 fix:**
+   the nbttag's `ItemModel` data-component override (`extract_vanilla_model_name`) is tried
+   before `itemid` when present — `itemid` frequently names a generic carrier item Hypixel
+   reskins client-side (`"paper"` for most cosmetic reskins, occasionally a removed
+   pre-flattening name like `ENCHANTED_SUGAR_CANE`'s `"minecraft:reeds"`), while `ItemModel` is
+   the field the game itself uses to pick the real look — a scan of the 2,510 items resolved via
+   this tier found 76 where the two disagree, the large majority `itemid: "paper"` masking a real
+   vanilla item. Falls back to `itemid` when `ItemModel` is absent or its texture isn't found, so
+   this is strictly additive. Nothing Mojang-derived is bundled in this repo or fetched from a
+   third party — it only ever reads assets the user already holds a license to. No local install
+   found → vanilla icons stay unavailable; there's no bundled fallback sprite set (see §10 #11).
+   Per the revisit-gate note just above, this fix only self-heals rows that are currently
+   `unavailable` (or not yet attempted) on the next backfill — an already-`ready` `vanilla` row
+   from before this fix (all 76 found, plus any not yet surfaced) stays on its old, possibly
+   wrong icon until the pack/jar signature changes or the row is cleared by hand.
 
 Every outcome — including "no icon available" — is recorded in `item_icons` so a later sync
 never re-attempts a permanently-unresolvable item. Known gap: neither the pack nor the vanilla
@@ -1460,11 +1476,14 @@ reasoning. Total networth is deferred to M6 and is optional.
 - **A branch-selection bug and a stale-cache bug look identical in the UI and are not the same
   fix.** An icon that's visibly wrong in the running app can be wrong because the *resolver*
   picked the wrong texture (fixed by correcting `resolve_model_refs`, §3.6) or because that row
-  was resolved and cached via a *worse* tier before a better one existed or was found, and
-  `item_icons` never revisits an already-`ready` row (§3.6's documented known gap). Diagnose
-  which one you're looking at — `item_icons.source` for the affected row — before assuming a
-  resolver change will fix a symptom that's actually a stale-cache row needing a manual
-  re-backfill.
+  was resolved and cached via a *worse* tier before a better one existed. `item_icons` **does**
+  revisit worse-tier rows since `501a3e7` (§3.6), but only when the pack/jar's own file
+  signature changed — a resolver *code* fix (e.g. the post-M4 `ItemModel` vanilla-tier fix, §3.6)
+  doesn't retrigger it, so an already-cached wrong `vanilla` row stays wrong until the pack/jar
+  changes or the row is cleared by hand. Diagnose which one you're looking at —
+  `item_icons.source` for the affected row, and whether a resolver change vs. a resource change
+  is what would actually improve it — before assuming a resolver fix alone will self-heal an
+  already-cached row.
 - **The Hypixel-pack tier's item lookup is a bare `item_id.to_lowercase()` match against the
   pack's own filename stems, with no alias table.** This silently fails for any item whose
   NEU-REPO id has no naming relationship to the pack's own name for it — confirmed on a real
@@ -1565,7 +1584,7 @@ Settled:
 | 10 | Item icon cache storage | **Files on disk** (`<app_data_dir>/icons/`) + a small SQLite index (`item_icons`), not BLOBs — lets the frontend read them via Tauri's asset protocol with no IPC round-trip for bytes |
 | 11 | Vanilla item icon source | **Extract from the user's own local Minecraft install** (client jar in the default per-OS location); no bundled Mojang-derived sprite set, no third-party CDN — avoids any redistribution question. No install found → vanilla icons stay unavailable |
 | 14 | Is a Hypixel-pack icon tier worth the complexity? | **Yes, confirmed by measurement** — 836 of 4087 non-skull items improve (16 net-new, 820 upgraded from a mismatched vanilla icon to the real one), against real NEU-REPO data, a real pack snapshot, and a real vanilla jar. See §3.6 |
-| 13 | Hypixel-pack auto-discovery on a real machine | **Wired**, `find_hypixel_pack`: vanilla `server-resource-packs` first (unconfirmed populated, see §9), then Lunar Client's per-profile `downloads/` cache (confirmed against a real install via its `log.json` audit log). Re-discovered fresh every NEU-REPO sync — no separate polling mechanism needed. Known gap: an item already resolved via a worse tier before the pack was found is never revisited — see §3.6 |
+| 13 | Hypixel-pack auto-discovery on a real machine | **Wired**, `find_hypixel_pack`: vanilla `server-resource-packs` first (unconfirmed populated, see §9), then Lunar Client's per-profile `downloads/` cache (confirmed against a real install via its `log.json` audit log). Re-discovered fresh every NEU-REPO sync — no separate polling mechanism needed. An item already resolved via a worse tier before the pack was found **is** revisited once the pack's on-disk signature changes (`501a3e7`) — see §3.6/§9 |
 | 16 | M3.5 Stage 2 shell decisions | **Sidebar, one section full-window at a time** (VS Code/Discord-style), replacing the M0 always-visible `react-resizable-panels` grid entirely at the top level. **Mount strategy: hybrid** — every section unmounts on switch-away except webview-backed ones (Sky Mutations et al.), which stay mounted and are merely hidden via CSS so the embedded iframe and its own back/forward stack survive. **Split-view scoped to exactly two pairs**, both "an economy panel + the live bazaar price it's computed from": Recipes+Bazaar and Forge+Bazaar, via a shared `BazaarDetailPane` component, wired through each panel's *existing* expand-toggle interaction rather than a new click target. **Panel-layout persistence removed** (`get_panel_layout`/`set_panel_layout`) — it only ever persisted the outer grid's flex weights, which no longer exists. **Theme: committed dark-only**, gold = coin/value, cyan = data freshness, gain/loss kept as separate semantic tokens, Geist Mono added for tabular numerics. **M5 chat: persistent docked drawer** (not built yet — M5 doesn't exist; this only fixes where it will live) |
 
 Still open, defaults apply until you say otherwise:

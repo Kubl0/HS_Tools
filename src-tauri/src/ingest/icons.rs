@@ -35,10 +35,16 @@
 //! 3. **Vanilla items**: `itemid` (e.g. `"minecraft:redstone"`) maps to a
 //!    texture file inside the *user's own* Minecraft client jar
 //!    (`assets/minecraft/textures/item/<name>.png`, falling back to
-//!    `.../block/<name>.png`). Extracted from a jar the user already holds a
-//!    license to — nothing Mojang-derived is bundled in or redistributed by
-//!    this app. If no local install is found, vanilla icons simply stay
-//!    unavailable; there's no bundled fallback sprite set (see SPEC.md §10).
+//!    `.../block/<name>.png`) — but the nbttag's `ItemModel` data-component
+//!    override, when present, is tried first (see
+//!    `extract_vanilla_model_name`): `itemid` frequently names a generic
+//!    carrier item (`"paper"` for most cosmetic reskins; occasionally a
+//!    removed pre-flattening name like `"minecraft:reeds"`), while
+//!    `ItemModel` is the field the game itself uses to pick the item's real
+//!    look. Extracted from a jar the user already holds a license to —
+//!    nothing Mojang-derived is bundled in or redistributed by this app. If
+//!    no local install is found, vanilla icons simply stay unavailable;
+//!    there's no bundled fallback sprite set (see SPEC.md §10).
 //!
 //! Same ethics boundary on both pack- and jar-reading: this only ever reads
 //! the user's own already-downloaded, already-licensed local cache. Nothing
@@ -293,11 +299,11 @@ fn open_hypixel_pack(path: &Path) -> Option<HypixelPack> {
     Some(HypixelPack { archive, index })
 }
 
-/// Tries `assets/minecraft/textures/item/<name>.png`, then `.../block/`.
-/// Doesn't attempt legacy numeric `damage`-value variants (e.g. old wool
-/// colors) — out of scope for now; those items just stay unavailable.
-fn resolve_vanilla_png(jar: &mut ZipArchive<fs::File>, itemid: &str) -> Option<Vec<u8>> {
-    let name = itemid.strip_prefix("minecraft:")?;
+/// Tries `assets/minecraft/textures/item/<name>.png`, then `.../block/`, for
+/// an already-unprefixed vanilla name. Doesn't attempt legacy numeric
+/// `damage`-value variants (e.g. old wool colors) — out of scope for now;
+/// those items just stay unavailable.
+fn resolve_vanilla_png_by_name(jar: &mut ZipArchive<fs::File>, name: &str) -> Option<Vec<u8>> {
     for candidate in [
         format!("assets/minecraft/textures/item/{name}.png"),
         format!("assets/minecraft/textures/block/{name}.png"),
@@ -310,6 +316,37 @@ fn resolve_vanilla_png(jar: &mut ZipArchive<fs::File>, itemid: &str) -> Option<V
         }
     }
     None
+}
+
+fn resolve_vanilla_png(jar: &mut ZipArchive<fs::File>, itemid: &str) -> Option<Vec<u8>> {
+    let name = itemid.strip_prefix("minecraft:")?;
+    resolve_vanilla_png_by_name(jar, name)
+}
+
+/// Pulls the vanilla `minecraft:item_model` data-component override out of
+/// an item's `nbttag` SNBT blob, if present (surfaced there as `ItemModel`
+/// by the NEU-REPO export tooling). Same narrow, tolerant string-scan
+/// approach as `extract_skull_texture_url` — this is a real, common field
+/// (present on the large majority of items in the real dataset), not a rare
+/// exception, worth a dedicated tolerant scan rather than a full NBT parser.
+///
+/// Exists because NEU-REPO's `itemid` field frequently names a generic
+/// carrier item Hypixel reskins client-side — `"paper"` for the vast
+/// majority of cosmetic reskins, but also legacy pre-flattening names that
+/// no longer exist in a modern jar at all (e.g. `ENCHANTED_SUGAR_CANE`'s
+/// `itemid` is the pre-1.13 `"minecraft:reeds"`, removed from the game;
+/// `ItemModel` correctly says `"minecraft:sugar_cane"`). `ItemModel` is the
+/// vanilla data component the game itself uses to pick the item's actual
+/// look, so it is strictly more accurate than `itemid` whenever the two
+/// disagree — never a downgrade for the common case where they already
+/// match. Only `minecraft:`-namespaced values are returned; anything else
+/// isn't resolvable against the vanilla jar.
+fn extract_vanilla_model_name(nbttag: &str) -> Option<String> {
+    let key_start = nbttag.find("ItemModel:\"")? + "ItemModel:\"".len();
+    let key_end = key_start + nbttag[key_start..].find('"')?;
+    nbttag[key_start..key_end]
+        .strip_prefix("minecraft:")
+        .map(str::to_string)
 }
 
 /// `pack.mcmeta` `description` values seen on the real Hypixel SkyBlock pack
@@ -682,7 +719,9 @@ async fn fetch_and_crop_skull_icon(http: &reqwest::Client, url: &str) -> Option<
 /// 2. Hypixel's own resource pack, keyed by `item_id` (NEU's internal id,
 ///    lowercased) — not `itemid` (the Minecraft material), which is only
 ///    relevant to tier 3.
-/// 3. The vanilla jar, keyed by `itemid`.
+/// 3. The vanilla jar, keyed by `itemid` — but preferring the `ItemModel`
+///    nbttag override when present, since it's the more accurate of the
+///    two whenever they disagree (see `extract_vanilla_model_name`).
 async fn resolve_icon(
     item_id: &str,
     raw_json: &str,
@@ -707,8 +746,16 @@ async fn resolve_icon(
         }
     }
 
+    let jar = jar?;
+
+    if let Some(model_name) = nbttag.and_then(extract_vanilla_model_name) {
+        if let Some(bytes) = resolve_vanilla_png_by_name(jar, &model_name) {
+            return Some((bytes, "vanilla"));
+        }
+    }
+
     let itemid = value.get("itemid").and_then(|v| v.as_str())?;
-    resolve_vanilla_png(jar?, itemid).map(|bytes| (bytes, "vanilla"))
+    resolve_vanilla_png(jar, itemid).map(|bytes| (bytes, "vanilla"))
 }
 
 /// Entry point called from `neu_repo::sync_once` after every sync. Never
@@ -891,6 +938,35 @@ mod tests {
         assert!(extract_skull_texture_url("SkullOwner:{Value:\"not-closed").is_none());
         assert!(extract_skull_texture_url("SkullOwner but no Value field at all").is_none());
         assert!(extract_skull_texture_url("").is_none());
+    }
+
+    #[test]
+    fn extracts_vanilla_model_name_from_real_enchanted_sugar_cane_nbttag() {
+        // Real shape from ENCHANTED_SUGAR_CANE: `itemid` is the removed
+        // pre-flattening "minecraft:reeds", but ItemModel correctly names
+        // the modern texture.
+        let nbttag = r#"{ExtraAttributes:{id:"ENCHANTED_SUGAR_CANE"},HideFlags:254,ItemModel:"minecraft:sugar_cane",display:{Name:"§9Enchanted Sugar Cane"},ench:[]}"#;
+        assert_eq!(
+            extract_vanilla_model_name(nbttag).as_deref(),
+            Some("sugar_cane")
+        );
+    }
+
+    #[test]
+    fn extract_vanilla_model_name_ignores_non_minecraft_namespace() {
+        let nbttag = r#"{ItemModel:"hypixel_skyblock:item/foo"}"#;
+        assert!(extract_vanilla_model_name(nbttag).is_none());
+    }
+
+    #[test]
+    fn missing_item_model_returns_none() {
+        assert!(extract_vanilla_model_name(r#"{ExtraAttributes:{id:"REDSTONE"}}"#).is_none());
+    }
+
+    #[test]
+    fn malformed_item_model_does_not_panic() {
+        assert!(extract_vanilla_model_name("ItemModel:\"not-closed").is_none());
+        assert!(extract_vanilla_model_name("").is_none());
     }
 
     #[test]

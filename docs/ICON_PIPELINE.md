@@ -168,3 +168,35 @@ optional nearest-neighbour upscaling for display — copy the PNG as-is.
 Two snapshots 3 days apart differed by exactly one new item (`anthill`); all other files
 byte-identical. The pack is stable between game updates. Re-check on the existing daily
 NEU-REPO sync cadence. Do not poll more often.
+
+---
+
+## 9. NEU-id vs. pack-basename mismatches found (post-M4)
+
+Same class of gap as `TITANIUM_DRILL_3` / `titanium_drill_dr_x555` in §1/§4 above, checked
+for here as requested (`docs/POST_M4_FIXES.md` §1) against the real cached pack, not
+assumed. Both directions of mismatch occur — sometimes NEU's id is the more specific one,
+sometimes the pack's basename is:
+
+| NEU-REPO item id | Display name | Pack basename (category) |
+|---|---|---|
+| `ARACHNE_KEEPER_FRAGMENT` | Arachne's Calling | `arachnes_calling` (`combat_1`) |
+| `TITANIUM_FUEL_TANK` | Titanium-Infused Fuel Tank | `titanium_infused_fuel_tank` (`uncategorized`) |
+| `MITHRIL_FUEL_TANK` | Mithril-Infused Fuel Tank | `mithril_infused_fuel_tank` (`uncategorized`) |
+| `AMALGAMATED_CRIMSONITE_NEW` | Amalgamated Crimsonite | `amalgamated_crimsonite` (`slayer/blaze/tokens`) — the older sibling id `AMALGAMATED_CRIMSONITE` already matches this basename exactly and resolves correctly; `_NEW` doesn't have its own pack entry |
+
+Each of these currently falls through to the vanilla tier (a generic material icon, not the
+item's real look). Confirmed directly against the real cached pack
+(`ZipArchive` listing + `unzip -l`), not guessed by string similarity: for each row, the
+*only* plausible pack entry for that display name was searched for and found under a
+different basename/category than the NEU id would predict; no other candidate entry
+existed for the same display name. `GEMSTONE_FUEL_TANK` and `PERFECTLY_CUT_FUEL_TANK` were
+checked as a control — their NEU ids already match the pack's basename exactly and both
+resolve via `hypixel_pack` today, confirming the mismatch is specific to the rows above,
+not a systemic naming-convention difference across every fuel tank.
+
+Per `docs/POST_M4_FIXES.md` §1's classification, this is "document the mapping" scope, not
+a code change — there's no cheap general rule that would derive these (unlike the
+`ItemModel` fix in §3.6's module docs, which fixes a whole *class* of vanilla-tier misses at
+once), so a hardcoded per-item alias table would be the only way to act on this, and that's
+deliberately left for a future pass rather than bundled into the post-M4 batch.
