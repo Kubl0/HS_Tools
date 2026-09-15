@@ -139,8 +139,11 @@ export function CraftingGridView({
     <div>
       {/* Fixed-size columns (not the default 1fr stretch) so slots stay
        * Minecraft-inventory-sized regardless of how wide the pane is --
-       * a crafting grid doesn't grow with the window. */}
-      <div className="inline-grid grid-cols-[repeat(3,3.5rem)] gap-1">
+       * a crafting grid doesn't grow with the window. 4.9rem is 56px
+       * (the M3.5-follow-up size) scaled up ~40%, per docs/POST_M4_FIXES.md
+       * §4 -- cells were reported too small to comfortably read icons at
+       * the old size. */}
+      <div className="inline-grid grid-cols-[repeat(3,4.9rem)] gap-1">
         {Array.from({ length: GRID_CELL_COUNT }, (_, cellIndex) => {
           const ingredientIndex = grid[cellIndex] ?? null;
           const ingredient =
